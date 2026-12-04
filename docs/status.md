@@ -4,7 +4,35 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/v3-plan.md`](v3-plan.md); detailed historical evidence remains in
 [`docs/validation.md`](validation.md).
 
-Last updated: 2026-12-04 on `master`. Current public release: **0.1.108**.
+Last updated: 2026-12-04 on `master`. Current public release: **0.1.109**.
+
+## An existing native desktop without a new macOS login (§410)
+
+0.1.108 still let a new Screen Sharing login change the system-reported
+console user and interrupt a host service (§410 row 1421). The owner asked
+for an application-independent answer and chose to stay with native macOS
+accounts. The account's connection panel now leads with **Use Existing
+Desktop**: the shared controller verifies the target account's graphical
+session through the helper and prepares that account's Worker, without
+opening Screen Sharing. Screen Sharing remains a separate, explicit action,
+and a missing session asks the operator to sign in through macOS first.
+
+This does not make a remote sign-in harmless. Establishing a new session can
+still update the reported console user while the physical screen stays on the
+main account, so the release notes tell a person to complete that sign-in
+before starting host services which need continuity. A desktop inside a
+separate macOS was not built.
+
+Published 0.1.109 (§410 row 1428): [GitHub Release](https://github.com/misswell/AgentSpace/releases/tag/v0.1.109),
+[source](https://github.com/misswell/AgentSpace/commit/c9ca83d1fae1a6ff9c4024d7e9a5c698b7c216cb),
+[Actions](https://github.com/misswell/AgentSpace/actions/runs/47356706188).
+No GitHub job gated or built this release: its gate job was cancelled with no
+runner having acquired it. It was cut on the owner's Mac — `scripts/release.sh`,
+`scripts/notarize.sh`, then the four layers one by one, layer 4 inside
+AgentUse's session on the signed bundle. Apple accepted both submissions,
+`releases/latest` serves v0.1.109 with the gated DMG digest, and the published
+asset matched `dist/` byte for byte. Not measured: the primary path while a
+host VPN is connected (§410 row 1427).
 
 ## Screen Sharing and host network compatibility (§409)
 
