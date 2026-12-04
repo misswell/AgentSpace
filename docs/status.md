@@ -4,7 +4,7 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/v3-plan.md`](v3-plan.md); detailed historical evidence remains in
 [`docs/validation.md`](validation.md).
 
-Last updated: 2026-12-04 on `master`. Current public release: **0.1.107**.
+Last updated: 2026-12-04 on `master`. Current public release: **0.1.108**.
 
 ## Screen Sharing and host network compatibility (§409)
 
@@ -16,6 +16,12 @@ the panel stops accepting new relay clients and leaves the connected window
 usable until its owner closes it. Settings has a System Compatibility report
 based on read-only snapshots immediately before opening Screen Sharing and
 when the helper first confirms the agent's graphical session.
+
+Published 0.1.108 (§409 row 1420): [GitHub Release](https://github.com/misswell/AgentSpace/releases/tag/v0.1.108),
+[source](https://github.com/misswell/AgentSpace/commit/70b256fe0a392d840c72e42f6f118f6976586823),
+[Actions](https://github.com/misswell/AgentSpace/actions/runs/47338662696).
+All three runner jobs passed, Apple accepted both submissions, and
+`releases/latest` serves v0.1.108 with the gated DMG digest.
 
 ## Added: what the memory really costs (§407)
 
