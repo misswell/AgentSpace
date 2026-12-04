@@ -855,3 +855,26 @@
 "Nothing is listening in this account yet. Start the service in the agent's desktop and the port appears here within seconds." = "Nothing is listening in this account yet. Start the service in the agent's desktop and the port appears here within seconds.";
 "Listening Ports" = "Listening Ports";
 "TCP ports this account's own processes are listening on, refreshed automatically. Every account on this Mac shares one loopback, so the main system already reaches each of them at 127.0.0.1 with the same port number — no mapping needed." = "TCP ports this account's own processes are listening on, refreshed automatically. Every account on this Mac shares one loopback, so the main system already reaches each of them at 127.0.0.1 with the same port number — no mapping needed.";
+
+"Click Done to return to AgentSpace. Close the Screen Sharing window when you no longer need it." = "Click Done to return to AgentSpace. Close the Screen Sharing window when you no longer need it.";
+"After sign-in, the Screen Sharing connection stays open when you close this panel." = "After sign-in, the Screen Sharing connection stays open when you close this panel.";
+
+"Loopback IPv4 addresses (lo0)" = "Loopback IPv4 addresses (lo0)";
+"No IPv4 addresses found on lo0." = "No IPv4 addresses found on lo0.";
+"Could not read lo0 addresses." = "Could not read lo0 addresses.";
+"The scan cannot determine who added an address. No addresses are changed." = "The scan cannot determine who added an address. No addresses are changed.";
+"System Compatibility" = "System Compatibility";
+"Last checked" = "Last checked";
+"Agent desktop" = "Agent desktop";
+"Session found" = "Session found";
+"Console user" = "Console user";
+"VPN connections" = "VPN connections";
+"Network interfaces" = "Network interfaces";
+"Default routes" = "Default routes";
+"DNS" = "DNS";
+"VPN connections that stopped" = "VPN connections that stopped";
+"Reconnect the affected VPN in its app. To investigate the stop reason, check that app’s log or macOS Console." = "Reconnect the affected VPN in its app. To investigate the stop reason, check that app’s log or macOS Console.";
+"Sign in to an agent using Screen Sharing to compare network and session state before and after sign-in." = "Sign in to an agent using Screen Sharing to compare network and session state before and after sign-in.";
+"Unchanged" = "Unchanged";
+"Changed" = "Changed";
+"Could not read" = "Could not read";

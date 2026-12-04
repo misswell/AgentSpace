@@ -16,6 +16,7 @@ public final class ScreenSharingRelay: @unchecked Sendable {
     private var connections: [UUID: (NWConnection, NWConnection)] = [:]
     private var started = false
     private var stopped = false
+    private var retainedWhileDraining: ScreenSharingRelay?
     private var pending: CheckedContinuation<UInt16, Error>?
     private var deadline: DispatchWorkItem?
 
@@ -120,6 +121,21 @@ public final class ScreenSharingRelay: @unchecked Sendable {
 
     public func stop() { queue.async { [self] in close() } }
 
+    /// Stop accepting new clients, but let the already established connection
+    /// finish when the person closes Screen Sharing. No idle listener remains.
+    public func finishWhenConnectionCloses() {
+        queue.async { [self] in
+            listener?.stateUpdateHandler = nil
+            listener?.newConnectionHandler = nil
+            listener?.cancel()
+            listener = nil
+            stopped = true
+            finish(.failure(Failure.cancelled))
+            if connections.isEmpty { close() }
+            else { retainedWhileDraining = self }
+        }
+    }
+
     private func finish(_ result: Result<UInt16, Error>) {
         deadline?.cancel()
         deadline = nil
@@ -136,6 +152,7 @@ public final class ScreenSharingRelay: @unchecked Sendable {
         listener = nil
         for (client, server) in connections.values { client.cancel(); server.cancel() }
         connections.removeAll()
+        retainedWhileDraining = nil
     }
 
     private func accept(_ client: NWConnection) {
@@ -181,6 +198,7 @@ public final class ScreenSharingRelay: @unchecked Sendable {
         pair.0.stateUpdateHandler = nil
         pair.1.stateUpdateHandler = nil
         pair.0.cancel(); pair.1.cancel()
+        if stopped && connections.isEmpty { retainedWhileDraining = nil }
     }
 
     /// Probe only the banner. No authentication attempt, password, or UI.

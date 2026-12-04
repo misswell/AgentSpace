@@ -133,6 +133,7 @@ final class AppModel: ObservableObject {
     /// sheet at a time (§269) — a request raised earlier would be swallowed.
     @Published var permissionGuideRequest: UUID?
     @Published private(set) var doctorReport: Doctor.Report?
+    @Published var systemCompatibilityReport: (account: String, time: Date, report: SystemCompatibilityMonitor.Report)?
     /// Which AI clients can actually launch this install's MCP service (§384).
     /// Measured on the status tick, because a person who runs
     /// `agentspace integrate <client> --install` in a terminal should see the

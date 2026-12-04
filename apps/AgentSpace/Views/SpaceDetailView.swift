@@ -97,12 +97,9 @@ struct SpaceDetailView: View {
     @State private var showingFusionWindows = false
     @State private var desktopSheet: DesktopSheet?
 
-    /// The page's one Screen Sharing door has two intents: sign in (the window
-    /// is temporary and closes when the desktop is up), and look at a working
-    /// desktop to approve panes (the window stays until the person is done).
+    /// Both door labels open the same Screen Sharing flow.
     private struct DesktopSheet: Identifiable {
         let account: AgentAccount
-        let closesWindowWhenConnected: Bool
         var id: AgentAccount.ID { account.id }
     }
 
@@ -257,8 +254,7 @@ struct SpaceDetailView: View {
             }
         }
         .sheet(item: $desktopSheet) { sheet in
-            AccountLoginView(account: sheet.account, model: model,
-                             closesWindowWhenConnected: sheet.closesWindowWhenConnected)
+            AccountLoginView(account: sheet.account, model: model)
         }
     }
 
@@ -509,7 +505,7 @@ struct SpaceDetailView: View {
         // string* — inline in the String's own words, never contiguous in the
         // binary — so the check cannot see it at all (validation §386).
         let action: () -> Void = {
-            desktopSheet = DesktopSheet(account: space, closesWindowWhenConnected: urgent)
+            desktopSheet = DesktopSheet(account: space)
         }
         let blocked = model.finishingSetup != nil || model.updatingWorker != nil || model.authorizingPermission != nil
         if urgent {

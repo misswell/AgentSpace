@@ -3,7 +3,7 @@ import Network
 @testable import AgentSpaceCore
 
 final class ScreenSharingRelayTests: XCTestCase {
-    func testRelayPreservesFragmentedDuplexBytesAndClosesItsListener() async throws {
+    func testRelayDrainsExistingConnectionWithoutAcceptingNewOnes() async throws {
         let queue = DispatchQueue(label: "AgentSpace.relay-test")
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -56,8 +56,16 @@ final class ScreenSharingRelayTests: XCTestCase {
         client.start(queue: queue)
         await fulfillment(of: [received], timeout: 10)
         XCTAssertEqual(echoed, payload)
-        relay.stop()
-        await fulfillment(of: [closed], timeout: 5)
+        relay.finishWhenConnectionCloses()
+        let stillConnected = expectation(description: "existing connection remains usable")
+        let followUp = Data("still connected".utf8)
+        client.receive(minimumIncompleteLength: followUp.count, maximumLength: followUp.count) { data, _, _, error in
+            XCTAssertNil(error)
+            XCTAssertEqual(data, followUp)
+            stillConnected.fulfill()
+        }
+        client.send(content: followUp, completion: .contentProcessed { error in XCTAssertNil(error) })
+        await fulfillment(of: [stillConnected], timeout: 5)
 
         let refused = expectation(description: "listener gone")
         let next = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: relayPort)!, using: .tcp)
@@ -75,6 +83,8 @@ final class ScreenSharingRelayTests: XCTestCase {
         }
         next.start(queue: queue)
         await fulfillment(of: [refused], timeout: 5)
+        client.cancel()
+        await fulfillment(of: [closed], timeout: 5)
     }
 
     func testCancelledRelayCannotReopen() async {

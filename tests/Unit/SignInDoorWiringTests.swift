@@ -71,8 +71,7 @@ final class SignInDoorWiringTests: XCTestCase {
     }
 
     /// The guide is the sheet a person lives in while approving, so the door has
-    /// to be in it — inline, because the Screen Sharing path stays alive only
-    /// while the view that opened it is on screen.
+    /// to be in it — inline, because a window cannot present a second sheet.
     func testTheAuthorizationGuideCarriesTheSignInPanelInline() throws {
         let guide = flat(try source("apps/AgentSpace/Views/PermissionGuideView.swift"))
         XCTAssertTrue(guide.contains("ifsnapshot.offersSignInDoor{signInDoor(snapshot.space)}"),
@@ -86,13 +85,13 @@ final class SignInDoorWiringTests: XCTestCase {
     /// Both surfaces share one flow, and that flow owns the relay's lifetime.
     func testTheSheetAndThePanelAreTheSameFlow() throws {
         let sheet = flat(try source("apps/AgentSpace/Views/AccountLoginView.swift"))
-        XCTAssertTrue(sheet.contains("AgentSignInPanel(account:account,model:model,closesTemporaryWindow:closesWindowWhenConnected)"),
+        XCTAssertTrue(sheet.contains("AgentSignInPanel(account:account,model:model)"),
                       "the sheet is chrome around the shared panel, not a second copy of the flow")
         let panelPath = "apps/AgentSpace/Views/AgentSignInPanel.swift"
         let panel = flat(try source(panelPath))
-        XCTAssertTrue(panel.contains(".onDisappear{controller.stop()}"),
-                      "the panel owns the relay, so leaving either surface closes the temporary path")
+        XCTAssertTrue(panel.contains(".onDisappear{controller.stop(preserveConnection:true)}"),
+                      "leaving either surface must retain only an already established connection")
         XCTAssertTrue(try source(panelPath).contains("controller.phase != .connected"),
-                      "a connected guide panel keeps itself on screen: hiding it would drop the window being watched")
+                      "a connected guide panel stays visible while the person approves permissions")
     }
 }

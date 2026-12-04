@@ -4,7 +4,18 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/v3-plan.md`](v3-plan.md); detailed historical evidence remains in
 [`docs/validation.md`](validation.md).
 
-Last updated: 2026-10-25 on `master`. Current public release: **0.1.107**.
+Last updated: 2026-12-04 on `master`. Current public release: **0.1.107**.
+
+## Screen Sharing and host network compatibility (§409)
+
+OpenVPN Connect 3.9.1 logged a console-user change and an intentional VPN
+disconnect at 20:00:11 on 2026-12-04, during the AgentUse graphical login.
+AgentSpace no longer sends launch-time loopback deletions or asks the
+Screen Sharing application to quit. After a successful sign-in, dismissing
+the panel stops accepting new relay clients and leaves the connected window
+usable until its owner closes it. Settings has a System Compatibility report
+based on read-only snapshots immediately before opening Screen Sharing and
+when the helper first confirms the agent's graphical session.
 
 ## Added: what the memory really costs (§407)
 

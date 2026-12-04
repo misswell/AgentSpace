@@ -851,3 +851,26 @@
 "Nothing is listening in this account yet. Start the service in the agent's desktop and the port appears here within seconds." = "该账号里还没有服务在监听。在子账号桌面上启动你的服务，端口几秒内就会出现在这里。";
 "Listening Ports" = "监听端口";
 "TCP ports this account's own processes are listening on, refreshed automatically. Every account on this Mac shares one loopback, so the main system already reaches each of them at 127.0.0.1 with the same port number — no mapping needed." = "该账号自己的进程正在监听的 TCP 端口，自动刷新。这台 Mac 的所有账号共享同一回环网络，主系统用同样的端口号直接访问 127.0.0.1 即可——无需映射。";
+
+"Click Done to return to AgentSpace. Close the Screen Sharing window when you no longer need it." = "点击完成返回 AgentSpace。不再需要时请关闭屏幕共享窗口。";
+"After sign-in, the Screen Sharing connection stays open when you close this panel." = "登录成功后，关闭此面板会保留屏幕共享连接。";
+
+"Loopback IPv4 addresses (lo0)" = "回环 IPv4 地址（lo0）";
+"No IPv4 addresses found on lo0." = "lo0 上未发现 IPv4 地址。";
+"Could not read lo0 addresses." = "无法读取 lo0 地址。";
+"The scan cannot determine who added an address. No addresses are changed." = "扫描无法确定地址由谁添加，不会修改任何地址。";
+"System Compatibility" = "系统兼容性";
+"Last checked" = "上次检测";
+"Agent desktop" = "Agent 桌面";
+"Session found" = "检测到桌面会话";
+"Console user" = "系统报告的控制台用户";
+"VPN connections" = "VPN 连接";
+"Network interfaces" = "网络接口";
+"Default routes" = "默认路由";
+"DNS" = "DNS";
+"VPN connections that stopped" = "已断开的 VPN";
+"Reconnect the affected VPN in its app. To investigate the stop reason, check that app’s log or macOS Console." = "请在对应的 VPN 应用中重新连接。断开原因可在该应用的日志或 macOS「控制台」中查看。";
+"Sign in to an agent using Screen Sharing to compare network and session state before and after sign-in." = "通过「屏幕共享」登录 Agent 后，这里会显示登录前后的网络与会话变化。";
+"Unchanged" = "未变化";
+"Changed" = "已变化";
+"Could not read" = "读取失败";
