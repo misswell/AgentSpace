@@ -18,12 +18,23 @@ import Foundation
 /// * a uid with no GUI domain → exit **112**, `Bad request.` /
 ///   `Could not find domain for user gui: <uid>`;
 /// * a domain it will not show the caller → exit 1, `Could not print domain: 1:
-///   Operation not permitted`.
+///   Operation not permitted`;
+/// * a domain that will not take the action → exit **125**, `Could not print
+///   domain: 125: Domain does not support specified action`. Measured
+///   2026-12-04 (§411): from one minute to at least eleven minutes after
+///   `loginwindow` logged `LogoutComplete` for the agent account, `print`,
+///   `bootout` and `bootstrap` against `gui/503` all answered this, while the
+///   account still owned 25 system daemons and `scutil` and `who` still listed
+///   its session. It also answers for a moment while a remote login is settling
+///   (§390).
 ///
-/// The first two are answers to the question. The third is not an answer at all,
-/// so it is returned as its own case instead of being read as "no session" —
-/// reporting Apple's silence as a statement about Apple is how this was
-/// misdiagnosed for three rounds.
+/// The first, second and fourth are answers to the question: a 125 that outlasts
+/// the retry window means no desktop session is answering. The third is not an
+/// answer at all, so it is returned as its own case instead of being read as
+/// "no session" — reporting Apple's silence as a statement about Apple is how
+/// this was misdiagnosed for three rounds. Reading 125 as silence was the same
+/// mistake turned around: the helper called a signed-out account uninspectable,
+/// and the sheet sent the owner to reinstall a healthy helper five times.
 public enum LaunchdDomain {
     /// The line every printed login domain starts with, after the `gui/<uid> = {`
     /// header. Required rather than trusted: it is a stricter question than the
@@ -47,7 +58,10 @@ public enum LaunchdDomain {
     /// The product met it as the intermittent `start failed: Bootstrap failed:
     /// 125: Domain does not support specified action` after a remote login;
     /// pressing the button again later worked, which is what waiting inside
-    /// one press replaces (§390).
+    /// one press replaces (§390). Measured again 2026-12-04 (§411): it is also
+    /// the lasting answer for an account that has signed out. So a caller that
+    /// can wait waits the window and then reads it as no desktop session, and
+    /// no caller reads it as "the question could not be asked".
     public static let unsupportedActionExitCode: Int32 = 125
 
     /// How long one call waits for launchd to settle, and how often it asks.
@@ -60,9 +74,9 @@ public enum LaunchdDomain {
     public static let maximumRetryAttempts = 40
 
     /// Whether asking launchd again can change this answer. 17 and 112 are
-    /// launchd still moving a job or a domain; 125 is a domain that exists but
-    /// is not ready for the action yet. A malformed plist, a refused caller or
-    /// a killed process will answer the same way every time.
+    /// launchd still moving a job or a domain; 125 is a domain not ready for
+    /// the action yet — or no longer a login. A malformed plist, a refused
+    /// caller or a killed process will answer the same way every time.
     public static func isTransientStatus(_ exitCode: Int32) -> Bool {
         exitCode == alreadyLoadedExitCode
             || exitCode == absentDomainExitCode
@@ -85,9 +99,12 @@ public enum LaunchdDomain {
 
     public enum Verdict: Equatable, Sendable {
         case graphical
-        /// launchd says this account has no GUI domain. That is the answer the
-        /// sign-in sheet is actually waiting for.
-        case absent
+        /// launchd says this account has no desktop session it will act on.
+        /// That is the answer the sign-in sheet is actually waiting for. The
+        /// status travels with it: 112 is a uid with no GUI domain, 125 is one
+        /// whose domain is not there yet or is no longer a login, and a reader
+        /// of the log has to know which one launchd said.
+        case absent(launchdExit: Int32)
         /// launchd refused, timed out, or printed something with no type line in
         /// it. Nothing may be concluded about the account from this.
         case unusable(detail: String)
@@ -108,7 +125,10 @@ public enum LaunchdDomain {
         public func detail(domain: String, bytes: Int) -> String {
             switch self {
             case .graphical: return "\(domain) printed \(bytes) bytes"
-            case .absent: return "\(domain) has no GUI domain (launchd exit \(LaunchdDomain.absentDomainExitCode))"
+            case .absent(let launchdExit):
+                return launchdExit == LaunchdDomain.absentDomainExitCode
+                    ? "\(domain) has no GUI domain (launchd exit \(launchdExit))"
+                    : "\(domain) has no desktop session launchd will act on (launchd exit \(launchdExit))"
             case .unusable(let reason): return "\(domain): \(reason)"
             }
         }
@@ -117,6 +137,10 @@ public enum LaunchdDomain {
     /// `exitCode`, standard output and standard error of the print, passed
     /// through rather than re-derived, so this is testable without a Mac per
     /// answer.
+    ///
+    /// A 125 is "no desktop session" here rather than "uninspectable" on
+    /// purpose: this function has no clock, so a caller that can wait has to do
+    /// that first (`startWorker` does; `sessionInfo` reports what is true now).
     public static func verdict(exitCode: Int32, output: String, errorOutput: String) -> Verdict {
         if exitCode == 0 {
             guard output.contains(loginTypeMarker) else {
@@ -125,7 +149,9 @@ public enum LaunchdDomain {
             }
             return .graphical
         }
-        if exitCode == absentDomainExitCode { return .absent }
+        if exitCode == absentDomainExitCode || exitCode == unsupportedActionExitCode {
+            return .absent(launchdExit: exitCode)
+        }
         let reason = errorOutput.isEmpty ? "no message"
             : errorOutput.split(separator: "\n").last.map(String.init) ?? "no message"
         return .unusable(detail: "refused with exit \(exitCode): \(reason)")

@@ -123,18 +123,16 @@ final class AccountLoginController: ObservableObject {
             guard eligible else {
                 self.fail(NSLocalizedString("This account is no longer an attached standard user. Refresh the account list.", comment: "")); return
             }
-            let initialSession = await Self.inspectSession(for: self.account)
-            guard !Task.isCancelled else { return }
-            if case .unusable(let detail) = initialSession {
-                loginLog.error("could not inspect the agent session: \(detail, privacy: .public)")
-                self.needsHelperRepair = true
-                self.fail(NSLocalizedString("The privileged helper could not inspect this account. Reinstall it below, then try again.", comment: "")); return
-            }
             // An in-app update replaces only /Applications/AgentSpace.app, so the
-            // daemon that answers this question can still be the one the previous
-            // release installed — and a fix that lives in the helper is not in the
-            // running one. Say that before the sheet spends ten minutes blaming the
-            // macOS window for AgentSpace's own stale binary.
+            // daemon that answers the next question can still be the one the
+            // previous release installed — and a fix that lives in the helper is
+            // not in the running one. It is named as stale *before* it is asked
+            // anything (§411): on 2026-12-04 a helper from the previous release
+            // answered a signed-out account with the pre-§411 "uninspectable",
+            // and the sheet sent the owner to reinstall it five times without
+            // once saying the account was signed out. A stale helper gets the one
+            // message that is true of it; only a current one's answers are read
+            // as the account's state.
             if let model = self.model {
                 await model.recheckHelper()
                 guard !Task.isCancelled else { return }
@@ -143,6 +141,13 @@ final class AccountLoginController: ObservableObject {
                     self.fail(NSLocalizedString("The installed helper is from an earlier version of AgentSpace. Reinstall it below and allow the administrator approval, then try again.", comment: ""))
                     return
                 }
+            }
+            let initialSession = await Self.inspectSession(for: self.account)
+            guard !Task.isCancelled else { return }
+            if case .unusable(let detail) = initialSession {
+                loginLog.error("could not inspect the agent session: \(detail, privacy: .public)")
+                self.needsHelperRepair = true
+                self.fail(NSLocalizedString("The privileged helper could not inspect this account. Reinstall it below, then try again.", comment: "")); return
             }
             if !screenSharing {
                 let account = self.account

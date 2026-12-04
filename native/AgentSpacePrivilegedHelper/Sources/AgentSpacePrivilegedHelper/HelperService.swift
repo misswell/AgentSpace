@@ -656,19 +656,22 @@ final class HelperService: NSObject, HelperXPCProtocol {
                 try refuseSymbolicLink(at: plist)
                 try requireRootOwnedRegularFile(plist)
 
-                // Waiting cannot create a session. When the account has no GUI
-                // domain at all, answer now instead of spending the retry
-                // window below on a status that will not change. An
+                // Waiting cannot create a session, but it can finish one. A
+                // remote login answers 125 until its domain is ready (§390), and
+                // an account that has signed out keeps answering 125 while its
+                // daemons exit (§411), so that status alone is asked through the
+                // window before it is believed; 112 is final at once. An
                 // unreadable probe is not evidence of absence, so it falls
                 // through to the bootstrap itself.
-                let probe = CommandRunner.run(
-                    [HelperCommand.launchctl, "print", "gui/\(uidValue)"], timeout: 30)
+                let probe = runWithLaunchdRetries(
+                    [HelperCommand.launchctl, "print", "gui/\(uidValue)"],
+                    retryable: { $0 == LaunchdDomain.unsupportedActionExitCode })
                 let verdict = LaunchdDomain.verdict(
                     exitCode: probe.exitCode,
                     output: probe.standardOutput,
                     errorOutput: probe.standardError)
-                if verdict == .absent {
-                    log.info("startWorker: gui/\(uidValue) has no login domain")
+                if case .absent = verdict {
+                    log.info("startWorker: gui/\(uidValue) has no desktop session (launchd exit \(probe.exitCode))")
                     return HelperResponse(id: request.id, error: AgentSpaceError(
                         code: .sessionNotReady,
                         message: "\(username) has no desktop session yet, so its worker was not started",
@@ -751,10 +754,13 @@ final class HelperService: NSObject, HelperXPCProtocol {
     /// else is returned on the first answer — a malformed plist or a refused
     /// caller will not improve by waiting.
     ///
-    /// `onRetry` runs before each repeated attempt, so the bootstrap can also
-    /// repeat the bootout that launchd may not have finished.
+    /// `retryable` narrows the statuses worth waiting for; the default is every
+    /// status launchd changes by itself. `onRetry` runs before each repeated
+    /// attempt, so the bootstrap can also repeat the bootout that launchd may
+    /// not have finished.
     private func runWithLaunchdRetries(
         _ arguments: [String],
+        retryable: (Int32) -> Bool = LaunchdDomain.isTransientStatus,
         onRetry: () -> Void = {}
     ) -> CommandRunner.Result {
         let started = Date()
@@ -762,6 +768,7 @@ final class HelperService: NSObject, HelperXPCProtocol {
         var result = CommandRunner.run(arguments, timeout: 60)
         log.info("\(result.displayCommand) → exit \(result.exitCode)")
         while !result.ok,
+              retryable(result.exitCode),
               let pause = LaunchdDomain.retryDelay(
                   exitCode: result.exitCode,
                   attempts: attempts,
@@ -790,6 +797,12 @@ final class HelperService: NSObject, HelperXPCProtocol {
         // the print. Until 2026-10-10 this sniffed for service names instead, and
         // a live macOS 27 session contains none of them: every sign-in was
         // reported as a login that had not happened (`LaunchdDomain`).
+        //
+        // One question, no wait: this answers what is true now. A 125 is
+        // reported as `absent` — a signed-out account answers it for as long as
+        // its daemons keep exiting (§411) — and a login still settling turns
+        // graphical on the caller's next question. The start path is the one
+        // that waits, because starting is one press.
         let result = CommandRunner.run([HelperCommand.launchctl, "print", "gui/\(uid)"], timeout: 30)
         let verdict = LaunchdDomain.verdict(exitCode: result.exitCode, output: result.standardOutput,
                                             errorOutput: result.standardError)

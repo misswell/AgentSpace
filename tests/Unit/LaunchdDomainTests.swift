@@ -30,6 +30,12 @@ final class LaunchdDomainTests: XCTestCase {
     /// refuses. That is not evidence about whether the account is signed in.
     private static let refusalError = "Could not print domain: 1: Operation not permitted"
 
+    /// What launchd writes for an account that has signed out, read verbatim
+    /// from the helper's log on 2026-12-04 from 23:37:26 to 23:38:34 — one to
+    /// eleven minutes after `loginwindow` logged `LogoutComplete` for it, while
+    /// the account still owned 25 system daemons.
+    private static let signedOutError = "Could not print domain: 125: Domain does not support specified action"
+
     private func verdict(_ exitCode: Int32, _ output: String = LaunchdDomainTests.liveDomain,
                          _ error: String = "") -> LaunchdDomain.Verdict {
         LaunchdDomain.verdict(exitCode: exitCode, output: output, errorOutput: error)
@@ -47,7 +53,7 @@ final class LaunchdDomainTests: XCTestCase {
     }
 
     func testAbsenceOfADomainIsAnAnswerButRefusalIsNot() {
-        XCTAssertEqual(verdict(112, "", Self.absentDomainError), .absent)
+        XCTAssertEqual(verdict(112, "", Self.absentDomainError), .absent(launchdExit: 112))
         switch verdict(1, "", Self.refusalError) {
         case .unusable(let detail):
             XCTAssertTrue(detail.contains("exit 1"), detail)
@@ -58,6 +64,27 @@ final class LaunchdDomainTests: XCTestCase {
         // The distinction the whole round is about: only one of these means
         // "keep waiting for macOS".
         XCTAssertNotEqual(verdict(112, "", Self.absentDomainError), verdict(1, "", Self.refusalError))
+    }
+
+    /// §411: a 125 that launchd keeps answering is a signed-out account, and
+    /// reading it as "uninspectable" sent the owner to reinstall a healthy
+    /// helper five times. It is the `absent` the sheet waits on, and it still
+    /// says which status launchd gave, because 112 and 125 are two situations.
+    func testADomainThatWillNotActIsNoDesktopSessionNotAnUninspectableOne() {
+        let signedOut = verdict(125, "", Self.signedOutError)
+        XCTAssertEqual(signedOut, .absent(launchdExit: LaunchdDomain.unsupportedActionExitCode))
+        XCTAssertEqual(signedOut.wireValue, "absent",
+                       "the sheet branches on `absent`; `unusable` names the helper as the thing to fix")
+        let detail = signedOut.detail(domain: "gui/503", bytes: 0)
+        XCTAssertTrue(detail.contains("launchd exit 125"), detail)
+        XCTAssertTrue(detail.contains("no desktop session"), detail)
+        XCTAssertNotEqual(signedOut, verdict(112, "", Self.absentDomainError),
+                          "a log reader must be able to tell the two apart")
+        XCTAssertNotEqual(signedOut, verdict(1, "", Self.refusalError),
+                          "a refusal of the caller is still not a statement about the account")
+        XCTAssertNotEqual(signedOut, verdict(0))
+        // Waiting is still what a caller does with it first.
+        XCTAssertTrue(LaunchdDomain.isTransientStatus(LaunchdDomain.unsupportedActionExitCode))
     }
 
     /// The wire values are what a caller branches on, so they must stay stable

@@ -40,6 +40,10 @@ struct SpaceSnapshot: Identifiable, Equatable {
     /// Set when the last refresh failed, so the detail view can explain why
     /// rather than just looking empty.
     var problem: AgentSpaceError?
+    /// The privileged helper's answer to "does this account have a desktop
+    /// session", filled in on the offline path only. `nil` when it could not
+    /// answer, and then the process lookup in `effectiveState` stands (§411).
+    var graphicalSession: Bool? = nil
     var lastRefreshed: Date?
 
     var id: UUID { space.id }
@@ -57,6 +61,12 @@ struct SpaceSnapshot: Identifiable, Equatable {
     /// and the tests cannot disagree. The session lookup runs only on the
     /// offline path — the one case where it changes the answer — so a healthy
     /// refresh pays for none of it (§53: idle ≈ 0% CPU).
+    ///
+    /// The helper is asked first because a logout leaves every cheaper signal
+    /// wrong: measured 2026-12-04 (§411), an account whose logout `loginwindow`
+    /// had completed still owned 25 system daemons eleven minutes later, so
+    /// "this uid owns a process" went on reading Sleeping. When the helper
+    /// cannot answer, the process lookup is kept rather than guessed at.
     var effectiveState: SpaceState {
         SpaceState.effective(
             stored: space.state,
@@ -65,7 +75,7 @@ struct SpaceSnapshot: Identifiable, Equatable {
             permissionProblem: problem?.code,
             hasGraphicalSession: workerOnline
                 ? nil
-                : SystemSessions.hasLiveProcesses(uid: space.uid))
+                : graphicalSession ?? SystemSessions.hasLiveProcesses(uid: space.uid))
     }
 
     var isRefusalExpected: Bool {
@@ -207,6 +217,13 @@ final class SpaceService {
             snapshot.problem = AgentSpaceError(
                 code: .workerOffline,
                 message: "no worker is answering for '\(space.name)': \(error)")
+            // `reload()` builds snapshots on the main actor and deliberately asks
+            // the helper nothing — an uninstalled one would cost a connection
+            // wait on every window open. The status loop asks from its own task a
+            // tick later; this snapshot keeps the process lookup's answer.
+            if !Thread.isMainThread {
+                snapshot.graphicalSession = Self.desktopSession(of: space)
+            }
             return snapshot
         }
 
@@ -261,6 +278,32 @@ final class SpaceService {
             snapshot.lastRefreshed = Date()
         }
         return snapshot
+    }
+
+    /// The helper's answers, kept briefly so an idle app does not run a
+    /// `launchctl print` on every tick.
+    private static let desktopSessionAnswers = DesktopSessionAnswers()
+
+    /// Whether the privileged helper says `space` has a desktop session — the
+    /// one answer that survives a logout (`LaunchdDomain`), asked at most once
+    /// per `DesktopSessionAnswers.lifetime` per account, because each answer is
+    /// a `launchctl print` in the root helper and the status loop ticks every
+    /// three seconds.
+    ///
+    /// `nil` means the helper could not answer: absent, stale, or refused by
+    /// launchd in a way that is not a statement about the account. The caller
+    /// then keeps the process lookup's answer instead of this one.
+    static func desktopSession(of space: AgentAccount) -> Bool? {
+        desktopSessionAnswers.answer(for: space.id) {
+            let request = HelperRequest(operation: .sessionInfo, spaceID: space.id,
+                username: space.username, mainUser: NSUserName(),
+                runtimeRoot: space.runtimeRoot ?? RuntimePaths.root, uid: space.uid)
+            switch AccountLogin.probe(try? HelperClient.call(request, timeout: 5), for: space) {
+            case .graphicalSession: return true
+            case .noSession: return false
+            case .unusable: return nil
+            }
+        }
     }
 
     /// A screenshot of the Space's own desktop.

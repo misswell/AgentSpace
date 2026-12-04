@@ -71,8 +71,23 @@ final class WorkerBootstrapRetryTests: XCTestCase {
                       "the start path no longer reads the domain state")
         XCTAssertTrue(start.contains("\"print\",\"gui/\\(uidValue)\""),
                       "the start path must ask launchd for the account's own GUI domain")
-        XCTAssertTrue(start.contains("ifverdict==.absent"),
+        XCTAssertTrue(start.contains("ifcase.absent=verdict"),
                       "an absent domain cannot be cured by waiting and must fail at once")
+    }
+
+    /// §411: 125 is what a settling login answers and what a signed-out account
+    /// keeps answering. The start path waits it out once — for that status
+    /// alone, since 112 is final — and only then reads the verdict, so the
+    /// window is spent in one place and a signed-out account is answered as a
+    /// session state instead of a refused bootstrap.
+    func testARefusingDomainIsWaitedForOnceBeforeItIsRead() throws {
+        let start = body(of: "workerControl", in: try helperService)
+        let asked = try XCTUnwrap(
+            start.range(of: "runWithLaunchdRetries([HelperCommand.launchctl,\"print\",\"gui/\\(uidValue)\"],retryable:{$0==LaunchdDomain.unsupportedActionExitCode})"),
+            "the pre-check must ask through the window for 125 and for nothing else")
+        let read = try XCTUnwrap(start.range(of: "LaunchdDomain.verdict("))
+        XCTAssertLessThan(asked.upperBound, read.lowerBound, "the wait must come before the verdict is read")
+        XCTAssertLessThan(read.lowerBound, start.range(of: "ifcase.absent=verdict")?.lowerBound ?? start.endIndex)
     }
 
     func testAnExhaustedWaitIsReportedAsASessionStateNotARefusal() throws {
