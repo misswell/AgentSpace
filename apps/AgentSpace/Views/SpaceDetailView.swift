@@ -483,8 +483,8 @@ struct SpaceDetailView: View {
         VStack(alignment: .leading, spacing: 6) {
             doorButton(space: snapshot.space, urgent: snapshot.signInDoorIsUrgent)
             Text(snapshot.signInDoorIsUrgent
-                 ? NSLocalizedString("Keep that window on screen while you approve. Every pane the buttons below open appears inside it, so all three grants happen in one visit and you never switch users.", comment: "")
-                 : NSLocalizedString("Keep that window on screen while you approve. Every pane the buttons above open appears inside it, so all three grants happen in one visit and you never switch users.", comment: ""))
+                 ? NSLocalizedString("Open the agent desktop to approve the permissions below.", comment: "")
+                 : NSLocalizedString("Open the agent desktop to approve the permissions above.", comment: ""))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -495,7 +495,7 @@ struct SpaceDetailView: View {
     private func doorButton(space: AgentAccount, urgent: Bool) -> some View {
         let label = Label(urgent
                           ? NSLocalizedString("Sign In or Unlock Agent", comment: "")
-                          : NSLocalizedString("Open this desktop with Screen Sharing", comment: ""),
+                          : NSLocalizedString("Connect to this desktop", comment: ""),
                           systemImage: "person.crop.circle.badge.key")
         // One handle per surface, at 16 characters or longer. Both halves are
         // about `scripts/release.sh` step 1b, which reads the identifiers layer 4

@@ -31,16 +31,16 @@ struct AgentSignInPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(String(format: NSLocalizedString("Sign in as %@ without switching your main desktop.", comment: ""), account.username))
+            Text("Use an existing agent desktop, or sign in using macOS first.")
                 .font(.callout)
-            Text("macOS Screen Sharing handles the password. AgentSpace does not read or save it.")
+            Text("Screen Sharing can change the host reported console user and affect system services.")
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
             switch controller.phase {
             case .idle:
-                instructions
+                Text("Sign in to the agent account using macOS, switch back to your main account, then try again.")
             case .starting:
-                ProgressView("Opening macOS sign-in…")
+                ProgressView("Preparing the agent desktop…")
             case .sharingDisabled:
                 Text("Enable Screen Sharing in System Settings → General → Sharing. Choose Only these users and add the agent account, then try again.")
                     .fixedSize(horizontal: false, vertical: true)
@@ -53,7 +53,7 @@ struct AgentSignInPanel: View {
             case .connected:
                 Label("The agent desktop is connected.", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
-                Text(connectedHint)
+                Text(controller.usedScreenSharing ? connectedHint : NSLocalizedString("The existing agent desktop is ready.", comment: ""))
                     .fixedSize(horizontal: false, vertical: true)
             case .failed(let message):
                 if controller.isRepairingHelper {
@@ -65,8 +65,9 @@ struct AgentSignInPanel: View {
             if repairAttempted, controller.needsHelperRepair {
                 HelperFailureBanner().environmentObject(model)
             }
-            Text(footnote)
-                .font(.caption).foregroundStyle(.secondary)
+            if controller.usedScreenSharing {
+                Text(footnote).font(.caption).foregroundStyle(.secondary)
+            }
             HStack {
                 if showsClose {
                     Button(closeLabel, action: onClose)
@@ -87,10 +88,18 @@ struct AgentSignInPanel: View {
                     .disabled(controller.isRepairingHelper || model.isInstallingHelper)
                     .accessibilityIdentifier("signInReinstallHelperButton")
                 }
+                if controller.phase == .connected && !controller.usedScreenSharing {
+                    Button("Open Desktop") {
+                        onClose()
+                        DesktopViewerWindowManager.shared.open(for: account, model: model)
+                    }
+                }
                 if canStart {
-                    Button("Open macOS Sign-In") { controller.start() }
-                        .keyboardShortcut(.defaultAction)
+                    Button("Open with Screen Sharing") { controller.startScreenSharing() }
                         .accessibilityIdentifier("openAgentSystemSignIn")
+                    Button("Use Existing Desktop") { controller.start() }
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("connectExistingAgentDesktop")
                 }
             }
         }

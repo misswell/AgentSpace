@@ -30,6 +30,22 @@ final class SignInSafetyWiringTests: XCTestCase {
                       "Closing the panel must preserve an established Screen Sharing connection")
     }
 
+    func testExistingDesktopIsDefaultAndCannotReachScreenSharing() throws {
+        let controller = try source("apps/AgentSpace/Services/AccountLoginController.swift")
+        let panel = try source("apps/AgentSpace/Views/AgentSignInPanel.swift")
+        XCTAssertTrue(controller.contains("func start() { start(screenSharing: false) }"))
+        let existing = try XCTUnwrap(controller.range(of: "if !screenSharing {"))
+        let relay = try XCTUnwrap(controller.range(of: "guard await ScreenSharingRelay.isAvailable()"))
+        let reuse = String(controller[existing.lowerBound..<relay.lowerBound])
+        XCTAssertTrue(controller.contains("return AccountLogin.probe(try HelperClient.call"))
+        XCTAssertTrue(reuse.contains("guard initialSession == .graphicalSession"))
+        XCTAssertTrue(reuse.contains("prepareAccountAfterLogin"))
+        XCTAssertFalse(reuse.contains("NSWorkspace.shared.open"))
+        XCTAssertTrue(reuse.contains("return"))
+        XCTAssertTrue(panel.contains("Button(\"Use Existing Desktop\") { controller.start() }"))
+        XCTAssertTrue(panel.contains("Button(\"Open with Screen Sharing\") { controller.startScreenSharing() }"))
+    }
+
     func testProductionAppAndCLIHaveNoLegacyAliasMutationCalls() throws {
         for path in ["apps/AgentSpace", "native/AgentSpaceCLI/Sources"] {
             let directory = root.appendingPathComponent(path)

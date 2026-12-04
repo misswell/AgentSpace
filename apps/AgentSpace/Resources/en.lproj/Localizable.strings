@@ -878,3 +878,17 @@
 "Unchanged" = "Unchanged";
 "Changed" = "Changed";
 "Could not read" = "Could not read";
+
+"Use an existing agent desktop, or sign in using macOS first." = "Use an existing agent desktop, or sign in using macOS first.";
+"Screen Sharing can change the host reported console user and affect system services." = "Screen Sharing can change the host reported console user and affect system services.";
+"Preparing the agent desktop…" = "Preparing the agent desktop…";
+"Sign in to the agent account using macOS, switch back to your main account, then try again." = "Sign in to the agent account using macOS, switch back to your main account, then try again.";
+"The agent desktop is not ready yet. Sign in using macOS, switch back to your main account, then try again." = "The agent desktop is not ready yet. Sign in using macOS, switch back to your main account, then try again.";
+"The existing agent desktop is ready." = "The existing agent desktop is ready.";
+"Open with Screen Sharing" = "Open with Screen Sharing";
+"Use Existing Desktop" = "Use Existing Desktop";
+"Connect to this desktop" = "Connect to this desktop";
+"Open the agent desktop to see the permission panes above." = "Open the agent desktop to see the permission panes above.";
+"You do not need to find AgentSpace in %@. The permission entry is agentspace-worker. Connect below, then open the agent desktop to approve each permission." = "You do not need to find AgentSpace in %@. The permission entry is agentspace-worker. Connect below, then open the agent desktop to approve each permission.";
+"Open the agent desktop to approve the permissions below." = "Open the agent desktop to approve the permissions below.";
+"Open the agent desktop to approve the permissions above." = "Open the agent desktop to approve the permissions above.";

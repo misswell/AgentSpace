@@ -62,6 +62,7 @@ LAYER4_HANDLES=(
   agentViewerSignInDoor
   openAgentPermissionGuide
   openAgentSystemSignIn
+  connectExistingAgentDesktop
   permissionGuideSignIn
   agentClipboardBridgeValue
   agentConnectionsValue

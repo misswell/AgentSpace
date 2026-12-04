@@ -80,8 +80,8 @@ final class SignInHelperRepairTests: XCTestCase {
                       "the repair must wait for the swap rather than fire and forget")
         XCTAssertTrue(repair.contains("guardrepairedelse{return}"),
                       "a refused swap must keep the sheet in its failure state")
-        XCTAssertTrue(repair.contains("self.start()"),
-                      "a successful swap must resume the blocked sign-in")
+        XCTAssertTrue(repair.contains("self.start(screenSharing:self.usedScreenSharing)"),
+                      "a successful swap must retry the original connection method")
 
         let model = try source("apps/AgentSpace/Models/AppModel.swift")
         let swap = body(of: "reinstallHelperNow", in: model)

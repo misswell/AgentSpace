@@ -711,7 +711,16 @@ if let guideButton = findInView("openAgentPermissionGuide") {
     let guideDoor = AXUI.wait(15) { findInView("permissionGuideSignIn") }
     reports.check("the authorization guide carries the same door inline", "found",
                   guideDoor == nil ? "missing" : "found")
-    if guideDoor == nil { reports.note("  \(windowDiagnostics(pid))") }
+    if let guideDoor {
+        AXUI.press(guideDoor)
+        let existing = AXUI.wait(10) { findInView("connectExistingAgentDesktop") }
+        reports.check("the sign-in panel offers an existing desktop", "found",
+                      existing == nil ? "missing" : "found")
+        reports.check("the sign-in panel offers explicit Screen Sharing separately", "found",
+                      findInView("openAgentSystemSignIn") == nil ? "missing" : "found")
+    } else {
+        reports.note("  \(windowDiagnostics(pid))")
+    }
 } else {
     reports.check("the authorization guide carries the same door inline", "found",
                   "guide button missing")

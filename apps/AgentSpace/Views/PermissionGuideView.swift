@@ -71,7 +71,7 @@ struct PermissionGuideView: View {
 
     @ViewBuilder
     private func guide(_ snapshot: SpaceSnapshot) -> some View {
-        Text(String(format: NSLocalizedString("You do not need to find AgentSpace in %@. The permission entry is agentspace-worker, a background process rather than a separate app. You also do not have to switch users: sign in below, keep that window on screen, and each pane opened from this guide appears inside it.", comment: ""), snapshot.space.username))
+        Text(String(format: NSLocalizedString("You do not need to find AgentSpace in %@. The permission entry is agentspace-worker. Connect below, then open the agent desktop to approve each permission.", comment: ""), snapshot.space.username))
             .font(.callout)
             .fixedSize(horizontal: false, vertical: true)
         Text(NSLocalizedString("If no entry appears in the list, the worker has not asked yet. Pressing Open settings below asks on the worker's behalf and opens the pane in one step; the prompt then waits in the account's own session.", comment: ""))
@@ -159,7 +159,7 @@ struct PermissionGuideView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(NSLocalizedString("Approve without switching users", comment: ""))
                         .font(.callout.weight(.semibold))
-                    Text(NSLocalizedString("The window this opens is also how you see the panes above: it stays live only while this guide is open.", comment: ""))
+                    Text(NSLocalizedString("Open the agent desktop to see the permission panes above.", comment: ""))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

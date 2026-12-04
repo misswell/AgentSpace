@@ -874,3 +874,17 @@
 "Unchanged" = "未变化";
 "Changed" = "已变化";
 "Could not read" = "读取失败";
+
+"Use an existing agent desktop, or sign in using macOS first." = "使用已有的 Agent 桌面，或先通过 macOS 登录。";
+"Screen Sharing can change the host reported console user and affect system services." = "屏幕共享登录可能改变主机报告的控制台用户，并影响系统服务。";
+"Preparing the agent desktop…" = "正在准备 Agent 桌面…";
+"Sign in to the agent account using macOS, switch back to your main account, then try again." = "请通过 macOS 登录 Agent 账号，切换回主账号后重试。";
+"The agent desktop is not ready yet. Sign in using macOS, switch back to your main account, then try again." = "Agent 桌面尚未就绪。请通过 macOS 登录，切换回主账号后重试。";
+"The existing agent desktop is ready." = "已有的 Agent 桌面已就绪。";
+"Open with Screen Sharing" = "通过屏幕共享打开";
+"Use Existing Desktop" = "连接已登录的桌面";
+"Connect to this desktop" = "连接此桌面";
+"Open the agent desktop to see the permission panes above." = "打开 Agent 桌面以查看上面的权限设置。";
+"You do not need to find AgentSpace in %@. The permission entry is agentspace-worker. Connect below, then open the agent desktop to approve each permission." = "无需在 %@ 中寻找 AgentSpace。权限条目是 agentspace-worker。请在下方连接，然后打开 Agent 桌面并逐项授权。";
+"Open the agent desktop to approve the permissions below." = "打开 Agent 桌面以授予下方权限。";
+"Open the agent desktop to approve the permissions above." = "打开 Agent 桌面以授予上方权限。";

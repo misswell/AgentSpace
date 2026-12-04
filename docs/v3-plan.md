@@ -21,15 +21,14 @@ controller.
    LaunchAgent and starts it when the account has an Aqua session. Otherwise the
    attach is recorded as `needsLogin` and the GUI offers **Finish setup** after
    the first login; AgentSpace never creates the home directory itself.
-5. Choose **Sign In or Unlock Agent** on the account card. Enable macOS Screen Sharing
-   (General → Sharing, Only these users → the agent account), then open the
-   system sign-in window and choose **Log In** as that account with **Standard**
-   sharing. This establishes its desktop without switching the main screen.
-   Apple handles the password; AgentSpace detects the target GUI domain and
-   finishes worker setup automatically. A locked account keeps this entry and
-   waits for its own desktop to be unlocked; unlocking the main account does
-   not unlock the agent. Fast User Switching remains an option;
-   after that path, return and click **Finish setup**. Use the card's
+5. In the account's connection panel, choose **Use Existing Desktop**.
+   When the target needs a session, sign in or unlock the account through macOS
+   and switch back to the main account before connecting. AgentSpace verifies
+   the existing graphical domain for the target UID and prepares its Worker.
+   For a new session, arrange the macOS sign-in before starting host services
+   that need continuity. The panel also offers Apple Screen Sharing explicitly.
+   A remote sign-in can update the system-reported console user even when the
+   physical screen stays on the main account. Use the card's
    **Open Accessibility settings** and
    **Open Screen Recording settings** buttons; they launch the selected privacy
    pane in the connected account's own session, so a fast user switch reveals

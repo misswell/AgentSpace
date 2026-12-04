@@ -24,6 +24,7 @@ final class AccountLoginController: ObservableObject {
     @Published private(set) var isRepairingHelper = false
     private var task: Task<Void, Never>?
     private var relay: ScreenSharingRelay?
+    @Published private(set) var usedScreenSharing = false
     private weak var model: AppModel?
     private let account: AgentAccount
 
@@ -85,8 +86,26 @@ final class AccountLoginController: ObservableObject {
         self.fail(message)
     }
 
-    func start() {
+    func start() { start(screenSharing: false) }
+
+    func startScreenSharing() { start(screenSharing: true) }
+
+    private nonisolated static func inspectSession(for account: AgentAccount) async -> AccountLogin.SessionProbe {
+        await Task.detached(priority: .utility) {
+            let request = HelperRequest(operation: .sessionInfo, spaceID: account.id,
+                username: account.username, mainUser: NSUserName(),
+                runtimeRoot: account.runtimeRoot ?? RuntimePaths.root, uid: account.uid)
+            do {
+                return AccountLogin.probe(try HelperClient.call(request, timeout: 5), for: account)
+            } catch {
+                return .unusable(detail: "\(error)")
+            }
+        }.value
+    }
+
+    private func start(screenSharing: Bool) {
         guard task == nil, !isRepairingHelper else { return }
+        usedScreenSharing = screenSharing
         watched = nil
         sinceChange = Date()
         needsHelperRepair = false
@@ -104,14 +123,10 @@ final class AccountLoginController: ObservableObject {
             guard eligible else {
                 self.fail(NSLocalizedString("This account is no longer an attached standard user. Refresh the account list.", comment: "")); return
             }
-            let helperAvailable = await Task.detached(priority: .utility) {
-                (try? HelperClient.call(HelperRequest(operation: .sessionInfo,
-                    spaceID: self.account.id, username: self.account.username,
-                    mainUser: NSUserName(), runtimeRoot: self.account.runtimeRoot ?? RuntimePaths.root,
-                    uid: self.account.uid), timeout: 5).ok) == true
-            }.value
+            let initialSession = await Self.inspectSession(for: self.account)
             guard !Task.isCancelled else { return }
-            guard helperAvailable else {
+            if case .unusable(let detail) = initialSession {
+                loginLog.error("could not inspect the agent session: \(detail, privacy: .public)")
                 self.needsHelperRepair = true
                 self.fail(NSLocalizedString("The privileged helper could not inspect this account. Reinstall it below, then try again.", comment: "")); return
             }
@@ -128,6 +143,32 @@ final class AccountLoginController: ObservableObject {
                     self.fail(NSLocalizedString("The installed helper is from an earlier version of AgentSpace. Reinstall it below and allow the administrator approval, then try again.", comment: ""))
                     return
                 }
+            }
+            if !screenSharing {
+                let account = self.account
+                guard initialSession == .graphicalSession else {
+                    self.fail(NSLocalizedString("Sign in to the agent account using macOS, switch back to your main account, then try again.", comment: "")); return
+                }
+                guard let model = self.model else { self.task = nil; return }
+                self.phase = .finishing
+                for _ in 0..<20 {
+                    let outcome = await model.prepareAccountAfterLogin(account)
+                    guard !Task.isCancelled else { return }
+                    switch outcome {
+                    case .connected:
+                        self.phase = .connected
+                        self.task = nil
+                        return
+                    case .failed(let error): self.fail(error); return
+                    case .waiting(.desktopLocked):
+                        self.fail(NSLocalizedString("Sign in to the agent account using macOS, switch back to your main account, then try again.", comment: "")); return
+                    case .waiting: break
+                    }
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    guard !Task.isCancelled else { return }
+                }
+                self.fail(NSLocalizedString("The agent desktop is not ready yet. Sign in using macOS, switch back to your main account, then try again.", comment: ""))
+                return
             }
             guard await ScreenSharingRelay.isAvailable() else {
                 if !Task.isCancelled { self.phase = .sharingDisabled; self.task = nil }
@@ -170,17 +211,7 @@ final class AccountLoginController: ObservableObject {
                     // The answer is kept as three outcomes rather than collapsed
                     // to a boolean: `try?` here is what let a broken probe report
                     // a granted login as one that never happened.
-                    let probe: AccountLogin.SessionProbe = await Task.detached(priority: .utility) {
-                        let request = HelperRequest(operation: .sessionInfo, spaceID: account.id,
-                            username: account.username, mainUser: NSUserName(),
-                            runtimeRoot: account.runtimeRoot ?? RuntimePaths.root,
-                            uid: account.uid)
-                        do {
-                            return AccountLogin.probe(try HelperClient.call(request, timeout: 5), for: account)
-                        } catch {
-                            return .unusable(detail: "\(error)")
-                        }
-                    }.value
+                    let probe = await Self.inspectSession(for: account)
                     guard !Task.isCancelled else { return }
                     switch probe {
                     case .unusable(let detail):
@@ -253,7 +284,7 @@ final class AccountLoginController: ObservableObject {
             self.isRepairingHelper = false
             guard repaired else { return }
             self.needsHelperRepair = false
-            self.start()
+            self.start(screenSharing: self.usedScreenSharing)
         }
     }
 
