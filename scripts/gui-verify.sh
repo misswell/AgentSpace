@@ -322,19 +322,27 @@ if pgrep -U "$(id -u)" -f "AgentSpace.app/Contents/MacOS/AgentSpace" >/dev/null 
   rm -rf "$GUI_ROOT"
   exit 1
 fi
-# `-NSQuitAlwaysKeepsWindows NO` is an argv-domain override: it writes nothing
-# and changes nothing the user sees. It removes one known source of extra
-# windows — AppKit restoring what a previous verification run left in the shared
-# `com.agentspace.*` defaults (the installed copy shares that domain, and its
-# window autosave names run up to AppWindow-4). It is not claimed to explain the
-# whole of this check's history: with the flag in place a run still settled at
-# two windows once (§299 row 643). The §41 defect the check exists for is queued
-# deep-link re-delivery, and those windows still arrive with restoration off.
-"$APP_BIN" -NSQuitAlwaysKeepsWindows NO >/dev/null 2>&1 &
-APP_PID=$!
+# Launch the bundle through LaunchServices, as a person does. A first-launch
+# panel can wait indefinitely for its scene otherwise, while a normal `open`
+# reaches the window before the first accessibility sample. Keep the known
+# argv-domain restoration override: it writes nothing and removes AppKit's
+# restored `AgentSpace-Window` from the shared defaults. The test registry still
+# reaches the process because `open` preserves the caller's environment.
+APP_PID=""
+AGENTSPACE_ROOT="$GUI_ROOT" \
+  /usr/bin/open -n "$APP_BUNDLE" --args -NSQuitAlwaysKeepsWindows NO
+for attempt in $(seq 1 50); do
+  APP_PID="$(pgrep -U "$(id -u)" -nf "$APP_BIN" 2>/dev/null || true)"
+  [ -n "$APP_PID" ] && break
+  sleep 0.2
+done
+if [ -z "$APP_PID" ]; then
+  echo "gui-verify: the bundle did not produce a running process" >&2
+  exit 1
+fi
 # Every query below addresses the app by pid for the same reason.
 PT="first application process whose unix id is $APP_PID"
-sleep 5
+sleep 2
 # `open` hands its own environment to the application it launches — measured,
 # not assumed: the copy this script returned to the owner carried
 # `AGENTSPACE_ROOT=/tmp/gui-verify-root.a6EBZu` in its process environment, so
@@ -342,7 +350,7 @@ sleep 5
 # Agent as missing (§300). Every `open` below therefore runs with the test
 # variables removed, and the hand-back is checked afterwards.
 cleanup() {
-  kill $APP_PID 2>/dev/null
+  [ -n "${APP_PID:-}" ] && kill "$APP_PID" 2>/dev/null
   rm -rf "$GUI_ROOT"
   [ -n "$WAS_RUNNING_APP" ] && env -u AGENTSPACE_ROOT -u AGENTSPACE_GUI_APP open "$WAS_RUNNING_APP"
   sleep 2
