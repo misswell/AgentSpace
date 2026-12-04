@@ -4,7 +4,29 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/v3-plan.md`](v3-plan.md); detailed historical evidence remains in
 [`docs/validation.md`](validation.md).
 
-Last updated: 2026-12-04 on `master`. Current public release: **0.1.109**.
+Last updated: 2026-12-05 on `master`. Current public release: **0.1.110**.
+
+## A signed-out agent has no desktop session (§411)
+
+After the user signed out of AgentUse, `launchctl print gui/503` kept
+returning 125 even though account-owned background processes remained.
+0.1.110 reads that answer as a missing graphical session, avoids blocking
+the main thread on a helper query, and checks whether the helper is stale
+before asking it about the session. Update the helper after installing.
+
+Published 0.1.110 (§411 row 1440): [GitHub Release](https://github.com/misswell/AgentSpace/releases/tag/v0.1.110),
+[source](https://github.com/misswell/AgentSpace/commit/cc8150a7e8336f492f7ee786cc739840665f4ea3),
+[Actions](https://github.com/misswell/AgentSpace/actions/runs/47377173353).
+The runner passed layers 1–3. The queued signing job was cancelled to use
+the notarized local DMG after the signed app passed the authorized console
+GUI gate. The updater serves the exact local DMG digest.
+
+Host VPN recovery was verified on this Mac (§411 rows 1441–1442). After a
+new Screen Sharing login interrupted OpenVPN, the owner switched to the
+already signed-in AgentUse session and back to the main account, then
+reconnected OpenVPN from the main account. The AgentUse worker stayed
+usable in the background. A worker command and desktop capture both
+succeeded while the main account's VPN stayed connected.
 
 ## An existing native desktop without a new macOS login (§410)
 
