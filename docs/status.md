@@ -29,6 +29,12 @@ status, exec and GUI refusal. Reboot recovery, Aqua-login switching, logout
 fallback and VPN continuity still require the documented real-Mac run; they are
 not inferred from unit tests.
 
+A signed, notarized and stapled 0.1.111 candidate exists from `ff4f377`
+(build 637), but it is not published. Layer 4 is still pending because the
+console screen was locked, and both OpenVPN profiles were disconnected when
+the real reboot/VPN gate was attempted. `validation.md` §412 records the exact
+artifact and the two open gates.
+
 ## A signed-out agent has no desktop session (§411)
 
 After the user signed out of AgentUse, `launchctl print gui/503` kept
