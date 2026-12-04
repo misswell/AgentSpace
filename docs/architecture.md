@@ -225,11 +225,14 @@ unlocking does not reinstall a healthy worker.
 
 ### After a reboot
 
-The AgentSpace user has no GUI session until someone logs in, so the Space reads
-**Needs Login**. Nothing is started behind your back. Use **Sign In Agent** from
-the main desktop, or one Fast User Switching login, to bring it back. The
-explicit system login flow added in 0.1.72 supersedes the V1 remote-bootstrap
-non-goal (plan §39); unattended password entry remains outside AgentSpace.
+The AgentSpace user has no GUI session until someone logs in, so its desktop
+reads **Needs Login**. The account's system-domain headless Worker starts at
+boot and keeps `status`, `exec`, CLI and MCP work available without a desktop.
+It does not create a login session, change the console user, capture a screen
+or accept input. Use **Sign In Agent** from the main desktop, or one Fast User
+Switching login, to bring the Aqua desktop back. The explicit system login flow
+added in 0.1.72 supersedes the V1 remote-bootstrap non-goal (plan §39);
+unattended password entry remains outside AgentSpace.
 
 ### Stopping
 

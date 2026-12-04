@@ -38,6 +38,9 @@ final class AccountAttachServiceTests: XCTestCase {
         XCTAssertTrue(outcome.ok, outcome.error?.message ?? "")
         XCTAssertEqual(calls.map(\.operation), [.prepareRuntimeDirectory, .installWorker, .startWorker])
         XCTAssertTrue(calls.allSatisfy { $0.username == "agentdev" && $0.mainUser == "guofeng" })
+        XCTAssertTrue(calls.filter {
+            $0.operation == .installWorker || $0.operation == .startWorker
+        }.allSatisfy { $0.allowHeadless == true })
         XCTAssertEqual(outcome.account?.username, "agentdev")
     }
 
@@ -50,7 +53,7 @@ final class AccountAttachServiceTests: XCTestCase {
             displayName: "AgentUse",
             homeDirectory: "/Users/_agentspace_a5b707",
             isAdministrator: false)
-        var calls: [HelperOperation] = []
+        var calls: [HelperRequest] = []
 
         let outcome = AccountAttachService.attach(
             account: account,
@@ -59,7 +62,7 @@ final class AccountAttachServiceTests: XCTestCase {
             sharedFolders: [],
             options: .init(root: root, workspaceDirectory: root + "/Worktrees", mainUser: "guofeng"),
             transport: { request in
-                calls.append(request.operation)
+                calls.append(request)
                 switch request.operation {
                 case .prepareRuntimeDirectory:
                     let directory = root + "/Runtime/" + request.spaceID!.uuidString
@@ -78,7 +81,7 @@ final class AccountAttachServiceTests: XCTestCase {
             })
 
         XCTAssertTrue(outcome.ok, outcome.error?.message ?? "")
-        XCTAssertEqual(calls, [.prepareRuntimeDirectory, .installWorker])
+        XCTAssertEqual(calls.map(\.operation), [.prepareRuntimeDirectory, .installWorker])
         XCTAssertEqual(outcome.account?.state, .needsLogin)
         XCTAssertTrue(outcome.steps.contains { step in
             guard step.name == "install worker" else { return false }
@@ -103,13 +106,13 @@ final class AccountAttachServiceTests: XCTestCase {
         var registry = SpaceRegistry()
         registry.upsert(account)
         try registry.save(root: root)
-        var calls: [HelperOperation] = []
+        var calls: [HelperRequest] = []
 
         let outcome = AccountAttachService.finishPendingSetup(
             account: account,
             options: .init(root: root, workspaceDirectory: root + "/Worktrees", mainUser: "guofeng"),
             transport: { request in
-                calls.append(request.operation)
+                calls.append(request)
                 switch request.operation {
                 case .installWorker:
                     return HelperResponse(id: request.id, result: .obj(["label": .string("worker")]))
@@ -124,7 +127,8 @@ final class AccountAttachServiceTests: XCTestCase {
             registry: registry)
 
         XCTAssertTrue(outcome.ok, outcome.error?.message ?? "")
-        XCTAssertEqual(calls, [.installWorker, .startWorker])
+        XCTAssertEqual(calls.map(\.operation), [.installWorker, .startWorker])
+        XCTAssertTrue(calls.allSatisfy { $0.allowHeadless == true })
         XCTAssertEqual(outcome.account?.state, .ready)
         XCTAssertEqual(SpaceRegistry.load(root: root).spaces.first?.state, .ready)
     }

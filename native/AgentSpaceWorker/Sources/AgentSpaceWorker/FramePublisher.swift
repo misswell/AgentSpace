@@ -181,10 +181,12 @@ final class FrameManager {
     /// explains the empty window is in a log file the GUI cannot read.
     private var lastAllocationFailure: SharedFrameAllocationFailure?
 
-    init(context: WorkerContext) {
+    init(context: WorkerContext, recoverDisplayLayout: Bool = true) {
         self.context = context
         retinaDesktop = RetinaDesktopLayout(runtimeDirectory: context.paths.directory)
-        retinaDesktop.recoverIfNeeded()
+        if recoverDisplayLayout {
+            retinaDesktop.recoverIfNeeded()
+        }
     }
 
     func open(_ configuration: FrameOpenConfiguration) throws -> FramePublisher {

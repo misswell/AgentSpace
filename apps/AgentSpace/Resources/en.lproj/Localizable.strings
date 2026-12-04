@@ -878,6 +878,9 @@
 "Unchanged" = "Unchanged";
 "Changed" = "Changed";
 "Could not read" = "Could not read";
+"Start Agent" = "Start Agent";
+"Starts this account's Worker in its existing Aqua session, or in the headless backend when no desktop session exists." = "Starts this account's Worker in its existing Aqua session, or in the headless backend when no desktop session exists.";
+"Stops this account's headless Worker and reuses its existing Aqua desktop without another login." = "Stops this account's headless Worker and reuses its existing Aqua desktop without another login.";
 
 "Use an existing agent desktop, or sign in using macOS first." = "Use an existing agent desktop, or sign in using macOS first.";
 "Screen Sharing can change the host reported console user and affect system services." = "Screen Sharing can change the host reported console user and affect system services.";
@@ -892,3 +895,12 @@
 "You do not need to find AgentSpace in %@. The permission entry is agentspace-worker. Connect below, then open the agent desktop to approve each permission." = "You do not need to find AgentSpace in %@. The permission entry is agentspace-worker. Connect below, then open the agent desktop to approve each permission.";
 "Open the agent desktop to approve the permissions below." = "Open the agent desktop to approve the permissions below.";
 "Open the agent desktop to approve the permissions above." = "Open the agent desktop to approve the permissions above.";
+
+// Native Aqua and headless execution
+"Aqua desktop" = "Aqua desktop";
+"Headless runtime" = "Headless runtime";
+"Headless running" = "Headless running";
+"Runtime" = "Runtime";
+"Session phase" = "Session phase";
+"The headless runtime is running without a macOS desktop. CLI, MCP and command execution work now. Accessibility, Screen Recording and desktop input require an Aqua login for this account." = "The headless runtime is running without a macOS desktop. CLI, MCP and command execution work now. Accessibility, Screen Recording and desktop input require an Aqua login for this account.";
+"The account has no Aqua session. AgentSpace is deliberately not creating one; background execution stays available until you sign in through macOS." = "The account has no Aqua session. AgentSpace is deliberately not creating one; background execution stays available until you sign in through macOS.";

@@ -76,14 +76,22 @@ public enum SpaceState: String, Codable, Sendable, CaseIterable {
         workerOnline: Bool,
         sessionVerdict: String?,
         permissionProblem: AgentSpaceErrorCode?,
-        hasGraphicalSession: Bool?
+        hasGraphicalSession: Bool?,
+        backend: WorkerMode? = nil
     ) -> SpaceState {
+        // Headless is a live execution mode, not a new persisted lifecycle
+        // value. Returning needsLogin keeps old App/CLI builds able to decode
+        // every registry written by this release.
+        if workerOnline, backend == .headless { return .needsLogin }
         if let permissionProblem {
             if permissionProblem == .accessibilityDenied || permissionProblem == .screenRecordingDenied {
                 return .needsPermission
             }
         }
         if sessionVerdict == "isConsole" { return .console }
+        if workerOnline, backend == .nativeAqua, stored == .needsLogin {
+            return .ready
+        }
         if !workerOnline, stored == .ready || stored == .running {
             switch hasGraphicalSession {
             case .some(true): return .offline
@@ -111,9 +119,13 @@ public enum SpaceState: String, Codable, Sendable, CaseIterable {
         stored: SpaceState,
         workerOnline: Bool,
         accessibility: Bool,
-        screenRecording: Bool
+        screenRecording: Bool,
+        backend: WorkerMode? = nil
     ) -> SpaceState? {
         guard workerOnline else { return nil }
+        if backend == .headless {
+            return stored == .needsLogin ? nil : .needsLogin
+        }
         guard stored == .offline || stored == .needsPermission else { return nil }
         let target: SpaceState = accessibility && screenRecording ? .ready : .needsPermission
         return target == stored ? nil : target

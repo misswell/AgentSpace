@@ -9,8 +9,10 @@ import AgentSpaceCore
 /// text label always accompanies it so colour is never the only signal.
 struct StatusDot: View {
     var state: SpaceState
+    var headless = false
 
     private var color: Color {
+        if headless { return .blue }
         switch state {
         case .ready, .running: return .green
         case .console: return .orange
@@ -25,7 +27,9 @@ struct StatusDot: View {
             .fill(color)
             .frame(width: 9, height: 9)
             .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 0.5))
-            .accessibilityLabel(state.displayName)
+            .accessibilityLabel(headless
+                ? NSLocalizedString("Headless running", comment: "")
+                : state.displayName)
     }
 }
 

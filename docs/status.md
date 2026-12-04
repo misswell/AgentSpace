@@ -6,6 +6,29 @@ Read this first when resuming AgentSpace. The binding product direction is
 
 Last updated: 2026-12-05 on `master`. Current public release: **0.1.110**.
 
+## Native headless Worker backend (implementation round)
+
+The native account remains the product. A second, additive Worker mode can run
+without Aqua from a system-domain LaunchDaemon after reboot. It serves
+`hello`, `status`, `exec`, `ports.list` and `shutdown`; screenshots, input,
+Accessibility, clipboard, app and frame methods refuse with
+`NO_WINDOW_SERVER`. The existing Aqua Worker, Screen Sharing flow, Desktop
+Viewer, runtime and protocol keep working.
+
+The helper installs the headless plist only when a new caller sends the
+additive `allowHeadless` request field. Older callers keep the exact
+Aqua-only behavior. `SpaceState` gained no persisted value: a headless account
+stays `needsLogin` in the registry, while the live `backend` field and
+`session.phase=HEADLESS_RUNNING` drive the new UI. The service is controlled
+with enable/bootstrap/kickstart/disable/kill for AgentSpace's exact label and
+never with `launchctl bootout system`.
+
+Architecture and acceptance details live in
+[`headless-backend.md`](headless-backend.md). The real-process tests cover
+status, exec and GUI refusal. Reboot recovery, Aqua-login switching, logout
+fallback and VPN continuity still require the documented real-Mac run; they are
+not inferred from unit tests.
+
 ## A signed-out agent has no desktop session (§411)
 
 After the user signed out of AgentUse, `launchctl print gui/503` kept

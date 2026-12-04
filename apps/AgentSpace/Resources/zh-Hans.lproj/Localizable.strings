@@ -874,6 +874,9 @@
 "Unchanged" = "未变化";
 "Changed" = "已变化";
 "Could not read" = "读取失败";
+"Start Agent" = "启动 Agent";
+"Starts this account's Worker in its existing Aqua session, or in the headless backend when no desktop session exists." = "在现有 Aqua 会话中启动该账号的 Worker；没有桌面会话时则使用无界面后端。";
+"Stops this account's headless Worker and reuses its existing Aqua desktop without another login." = "停止该账号的无界面 Worker，并直接复用现有 Aqua 桌面，无需再次登录。";
 
 "Use an existing agent desktop, or sign in using macOS first." = "使用已有的 Agent 桌面，或先通过 macOS 登录。";
 "Screen Sharing can change the host reported console user and affect system services." = "屏幕共享登录可能改变主机报告的控制台用户，并影响系统服务。";
@@ -888,3 +891,12 @@
 "You do not need to find AgentSpace in %@. The permission entry is agentspace-worker. Connect below, then open the agent desktop to approve each permission." = "无需在 %@ 中寻找 AgentSpace。权限条目是 agentspace-worker。请在下方连接，然后打开 Agent 桌面并逐项授权。";
 "Open the agent desktop to approve the permissions below." = "打开 Agent 桌面以授予下方权限。";
 "Open the agent desktop to approve the permissions above." = "打开 Agent 桌面以授予上方权限。";
+
+// Native Aqua and headless execution
+"Aqua desktop" = "Aqua 桌面";
+"Headless runtime" = "无界面运行时";
+"Headless running" = "无界面运行中";
+"Runtime" = "运行时";
+"Session phase" = "会话阶段";
+"The headless runtime is running without a macOS desktop. CLI, MCP and command execution work now. Accessibility, Screen Recording and desktop input require an Aqua login for this account." = "无界面运行时正在工作，当前没有 macOS 桌面。CLI、MCP 和命令执行已可用；辅助功能、屏幕录制和桌面输入需要先通过 macOS 正常登录该账号。";
+"The account has no Aqua session. AgentSpace is deliberately not creating one; background execution stays available until you sign in through macOS." = "该账号当前没有 Aqua 会话。AgentSpace 不会自行创建登录会话；在你通过 macOS 正常登录前，后台执行会继续可用。";

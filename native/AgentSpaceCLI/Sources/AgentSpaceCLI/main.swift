@@ -11,7 +11,7 @@ import AgentSpaceCore
 // print why and stop. There is no code path here that runs a GUI command
 // locally "because the background session was unavailable".
 
-let cliVersion = "0.1.110"
+let cliVersion = "0.1.111"
 
 // MARK: - Argument parsing
 
@@ -815,20 +815,26 @@ case "list":
         let connection = SpaceConnection(space: space)
         var reachable = false
         var session: JSONValue = .null
+        var backend: String?
         if FileManager.default.fileExists(atPath: connection.paths.socketPath),
            let response = try? connection.client.call(method: Method.hello, token: nil, timeout: 3),
            let result = response.result {
             reachable = true
             session = result["session"] ?? .null
+            backend = result["worker"]?["mode"]?.stringValue
         }
+        let stateLabel = backend == WorkerMode.headless.rawValue
+            ? NSLocalizedString("Headless running", comment: "")
+            : space.state.displayName
         rows.append(.obj([
             "id": .string(space.id.uuidString),
             "name": .string(space.name),
             "username": .string(space.username),
             "uid": .int(Int(space.uid)),
             "state": .string(space.state.rawValue),
-            "stateLabel": .string(space.state.displayName),
+            "stateLabel": .string(stateLabel),
             "worker": .bool(reachable),
+            "backend": backend.map(JSONValue.string) ?? .null,
             "session": session,
             "workspace": .string(space.workspace.displayName),
         ]))
@@ -846,7 +852,13 @@ case "list":
             let connection = SpaceConnection(space: space)
             let reachable = FileManager.default.fileExists(atPath: connection.paths.socketPath)
             let marker = reachable ? "●" : "○"
-            print("\(marker) \(space.name)  [\(space.state.displayName)]  uid \(space.uid)  \(space.username)")
+            var stateLabel = space.state.displayName
+            if reachable,
+               let response = try? connection.client.call(method: Method.hello, token: nil, timeout: 1),
+               response.result?["worker"]?["mode"]?.stringValue == WorkerMode.headless.rawValue {
+                stateLabel = NSLocalizedString("Headless running", comment: "")
+            }
+            print("\(marker) \(space.name)  [\(stateLabel)]  uid \(space.uid)  \(space.username)")
         }
     }
     exit(0)
@@ -864,21 +876,32 @@ case "status":
         print("\(space.name) — \(state)")
         print("  uid            \(result["uid"]?.intValue ?? -1) (\(result["user"]?.stringValue ?? "?"))")
         print("  worker         \(result["worker"]?.boolValue == true ? "running" : "offline") (pid \(result["workerPid"]?.intValue ?? -1))")
-        print("  session        \(result["session"]?["verdict"]?.stringValue ?? "?")")
-        print("  accessibility  \(result["accessibility"]?.boolValue == true ? "granted" : "MISSING")")
-        print("  screen record  \(result["screenRecording"]?.boolValue == true ? "granted" : "MISSING")")
-        // Three states, because "an older worker never looked" is not the same
-        // claim as "this account denied it" — and this one is optional anyway.
-        let fileAccessText: String
-        switch result["fileAccess"]?.boolValue {
-        case .some(true):
-            fileAccessText = "granted"
-        case .some(false):
-            fileAccessText = "not granted (optional) — without Full Disk Access this account's Desktop, Documents, Downloads and other apps' data stay closed"
-        case nil:
-            fileAccessText = "unknown — this worker predates the probe; update it from the AgentSpace app"
+        if let backend = result["backend"]?.stringValue {
+            print("  backend        \(backend)")
         }
-        print("  file access    \(fileAccessText)")
+        if let phase = result["session"]?["phase"]?.stringValue {
+            print("  session phase  \(phase)")
+        }
+        print("  session        \(result["session"]?["verdict"]?.stringValue ?? "?")")
+        if result["backend"]?.stringValue == WorkerMode.headless.rawValue {
+            print("  desktop        unavailable without an Aqua login")
+            print("  GUI methods    screenshot, input, Accessibility, apps, windows and clipboard return NO_WINDOW_SERVER")
+        } else {
+            print("  accessibility  \(result["accessibility"]?.boolValue == true ? "granted" : "MISSING")")
+            print("  screen record  \(result["screenRecording"]?.boolValue == true ? "granted" : "MISSING")")
+            // Three states, because "an older worker never looked" is not the same
+            // claim as "this account denied it" — and this one is optional anyway.
+            let fileAccessText: String
+            switch result["fileAccess"]?.boolValue {
+            case .some(true):
+                fileAccessText = "granted"
+            case .some(false):
+                fileAccessText = "not granted (optional) — without Full Disk Access this account's Desktop, Documents, Downloads and other apps' data stay closed"
+            case nil:
+                fileAccessText = "unknown — this worker predates the probe; update it from the AgentSpace app"
+            }
+            print("  file access    \(fileAccessText)")
+        }
         print("  display        \(result["display"]?["width"]?.intValue ?? 0)x\(result["display"]?["height"]?.intValue ?? 0) points, scale \(result["display"]?["scale"]?.intValue ?? 1)")
         if let resources = result["resources"] {
             print("  cpu            \(resources["cpuPercent"]?.doubleValue ?? 0)%")
@@ -1314,23 +1337,80 @@ case "start", "stop", "restart":
         emitter.failure(AgentSpaceError(code: .badRequest, message: "usage: agentspace \(command) <space>"))
     }
     let (space, connection) = resolveSpace(reference, root: rootOverride, emitter: emitter)
+    let runtimeRoot = space.runtimeRoot ?? rootOverride ?? RuntimePaths.root
+    func helperWorker(_ operation: HelperOperation) -> HelperResponse? {
+        do {
+            return try HelperClient.call(HelperRequest(
+                operation: operation,
+                spaceID: space.id,
+                username: space.username,
+                mainUser: NSUserName(),
+                runtimeRoot: runtimeRoot,
+                uid: space.uid,
+                allowHeadless: true))
+        } catch {
+            emitter.failure(AgentSpaceError(
+                code: .helperUnavailable,
+                message: "the privileged helper could not be reached: \(error)"))
+        }
+    }
     switch command {
     case "stop":
-        let result = callJSON(emitter, connection, Method.shutdown, .obj(["reason": .string("agentspace stop")]))
-        emitter.success(result, human: "stopped \(space.name)")
+        var stopResult: JSONValue = .obj(["stopped": .bool(true)])
+        let rpcStopped: Bool
+        if FileManager.default.fileExists(atPath: connection.paths.socketPath),
+           let response = try? connection.client.call(
+               method: Method.shutdown,
+               params: .obj(["reason": .string("agentspace stop")]),
+               token: connection.token,
+               timeout: 5) {
+            rpcStopped = response.ok
+            stopResult = response.result ?? stopResult
+        } else {
+            rpcStopped = false
+        }
+        if !rpcStopped {
+            guard let stopped = helperWorker(.stopWorker) else {
+                emitter.failure(AgentSpaceError(
+                    code: .workerOffline,
+                    message: "the worker was not answering and the helper could not stop it"))
+            }
+            guard stopped.ok else {
+                emitter.failure(stopped.error ?? AgentSpaceError(
+                    code: .workerOffline,
+                    message: "the worker was not answering and the helper could not stop it"))
+            }
+        }
+        emitter.success(stopResult, human: "stopped \(space.name)")
     case "restart":
         // Best effort: a worker that is not running has nothing to stop.
         if FileManager.default.fileExists(atPath: connection.paths.socketPath) {
             _ = try? connection.client.call(method: Method.shutdown, params: .object([:]), token: connection.token, timeout: 5)
         }
-        fallthrough
+        _ = helperWorker(.stopWorker)
+        guard let started = helperWorker(.startWorker) else {
+            emitter.failure(AgentSpaceError(
+                code: .workerOffline,
+                message: "the privileged helper did not start the worker"))
+        }
+        guard started.ok else {
+            emitter.failure(started.error ?? AgentSpaceError(
+                code: .workerOffline,
+                message: "the privileged helper did not start the worker"))
+        }
+        emitter.success(started.result ?? .object([:]), human: "restarted \(space.name)")
     default:
-        // Starting a worker needs launchd and the agent user's own session, so
-        // the CLI hands it to the helper rather than trying to `sudo` anything.
-        emitter.failure(AgentSpaceError(
-            code: .workerOffline,
-            message: "starting a worker is the privileged helper's job; the CLI does not run launchd or sudo. The AgentSpace user must be logged in through the GUI at least once.",
-            recoverable: true))
+        guard let started = helperWorker(.startWorker) else {
+            emitter.failure(AgentSpaceError(
+                code: .workerOffline,
+                message: "the privileged helper did not start the worker"))
+        }
+        guard started.ok else {
+            emitter.failure(started.error ?? AgentSpaceError(
+                code: .workerOffline,
+                message: "the privileged helper did not start the worker"))
+        }
+        emitter.success(started.result ?? .object([:]), human: "started \(space.name)")
     }
 
 case "network":

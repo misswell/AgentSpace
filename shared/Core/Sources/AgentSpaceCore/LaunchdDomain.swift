@@ -83,6 +83,22 @@ public enum LaunchdDomain {
             || exitCode == unsupportedActionExitCode
     }
 
+    /// Whether a `launchctl print <service>` body describes a live process.
+    ///
+    /// A successful `print` is not liveness: launchd keeps the job registered
+    /// after its process exits successfully. The PID line is the stable
+    /// distinction used here; `state = not running` may still retain logs,
+    /// limits and the last exit status.
+    public static func jobHasRunningProcess(_ output: String) -> Bool {
+        output.split(whereSeparator: \.isNewline).contains { line in
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            return fields.count >= 3
+                && fields[0] == "pid"
+                && fields[1] == "="
+                && Int(fields[2]) != nil
+        }
+    }
+
     /// How long to wait before the next attempt, or `nil` when the status is
     /// final or the budget is spent. `attempts` counts attempts already made;
     /// `elapsed` is measured from the first one.

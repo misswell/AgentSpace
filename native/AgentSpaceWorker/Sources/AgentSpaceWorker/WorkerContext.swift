@@ -11,6 +11,7 @@ public final class WorkerContext {
     public let spaceName: String
     public let token: SessionToken
     public let paths: RuntimePaths
+    public let mode: WorkerMode
     public let sessionInfo: SessionInfoSource
     public let startedAt: Date
     /// Optional record written by the privileged helper: who else may reach
@@ -37,6 +38,7 @@ public final class WorkerContext {
         spaceName: String,
         token: SessionToken,
         paths: RuntimePaths,
+        mode: WorkerMode = .nativeAqua,
         sessionInfo: SessionInfoSource = SystemSessionInfo()
     ) {
         guard let pw = getpwuid(getuid()), let namePtr = pw.pointee.pw_name else {
@@ -46,6 +48,7 @@ public final class WorkerContext {
         self.spaceName = spaceName
         self.token = token
         self.paths = paths
+        self.mode = mode
         self.sessionInfo = sessionInfo
         self.desktopMonitor = DesktopSessionMonitor(source: sessionInfo)
         self.startedAt = Date()
@@ -88,7 +91,8 @@ public final class WorkerContext {
     /// and a cached "not on console" is exactly the stale answer that would post
     /// events onto someone's real screen.
     public func sessionVerdict() -> SessionVerdict {
-        SessionGuard.verdict(using: sessionInfo)
+        if mode == .headless { return .noWindowServer }
+        return SessionGuard.verdict(using: sessionInfo)
     }
 
     /// Is this session's *desktop* up — Dock, Finder, login finished, window
@@ -97,6 +101,9 @@ public final class WorkerContext {
     /// without a worker restart, and the whole probe is one dictionary read plus
     /// two process lookups.
     public func desktopReadiness() -> DesktopReadiness {
-        desktopMonitor.readiness()
+        if mode == .headless {
+            return DesktopReadiness(gaps: [.windowServer])
+        }
+        return desktopMonitor.readiness()
     }
 }

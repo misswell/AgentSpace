@@ -35,6 +35,11 @@ struct Operations {
     // MARK: - Dispatch
 
     func dispatch(method: String, params: JSONValue) -> Result<JSONValue, AgentSpaceError> {
+        if context.mode == .headless, !Self.headlessMethods.contains(method) {
+            return .failure(AgentSpaceError(
+                code: .noWindowServer,
+                message: "method '\(method)' needs an Aqua desktop. This Worker is running headless because the account has no GUI session; open its desktop through macOS first."))
+        }
         do {
             switch method {
             case Method.hello: return .success(try hello())
@@ -95,6 +100,18 @@ struct Operations {
         }
     }
 
+    /// The complete RPC surface available without WindowServer, ScreenCaptureKit
+    /// or Accessibility. Anything outside this list returns the protocol's
+    /// existing NO_WINDOW_SERVER refusal instead of accidentally reaching a GUI
+    /// implementation.
+    static let headlessMethods: Set<String> = [
+        Method.hello,
+        Method.status,
+        Method.exec,
+        Method.portsList,
+        Method.shutdown,
+    ]
+
     /// Fail-closed for every method that observes or manipulates the GUI
     /// session (plan §2, §12, §54).
     ///
@@ -133,13 +150,19 @@ struct Operations {
     /// Non-sensitive liveness facts. Answers without a token, because it is how
     /// a client discovers that a token is required.
     func hello() throws -> JSONValue {
-        let geometry = ScreenCapture.mainDisplayGeometry()
+        let geometry = context.mode == .headless
+            ? DisplayGeometry(width: 0, height: 0, pixelWidth: 0, pixelHeight: 0, scale: 1)
+            : ScreenCapture.mainDisplayGeometry()
         let verdict = context.sessionVerdict()
+        let screenRecording = context.mode == .nativeAqua && ScreenCapture.permissionGranted()
+        let accessibility = context.mode == .nativeAqua && AccessibilityBridge.trusted()
+        let fileAccess = context.mode == .nativeAqua && FilePrivacy.granted(home: context.home)
         return .obj([
             "protocol": .int(agentSpaceProtocolVersion),
             "worker": .obj([
                 "version": .string(Operations.workerVersion),
                 "pid": .int(Int(getpid())),
+                "mode": .string(context.mode.rawValue),
             ]),
             "space": .obj([
                 "id": .string(context.spaceID.uuidString),
@@ -155,6 +178,8 @@ struct Operations {
                 "onConsole": .bool(verdict == .isConsole || verdict == .indeterminate),
                 "permitsInput": .bool(verdict.permitsInput),
                 "windowServer": .bool(verdict != .noWindowServer),
+                "mode": .string(context.mode.rawValue),
+                "phase": .string(currentSessionPhase(verdict: verdict).rawValue),
             ]),
             "display": .obj([
                 "width": .int(geometry.width),
@@ -164,9 +189,9 @@ struct Operations {
                 "scale": .int(geometry.scale),
             ]),
             "permissions": .obj([
-                "screenRecording": .bool(ScreenCapture.permissionGranted()),
-                "accessibility": .bool(AccessibilityBridge.trusted()),
-                "fileAccess": .bool(FilePrivacy.granted(home: context.home)),
+                "screenRecording": .bool(screenRecording),
+                "accessibility": .bool(accessibility),
+                "fileAccess": .bool(fileAccess),
             ]),
             "requiresToken": .bool(true),
         ])
@@ -177,13 +202,17 @@ struct Operations {
     func status(params: JSONValue) throws -> JSONValue {
         let verdict = context.sessionVerdict()
         let desktopReadiness = context.desktopReadiness()
-        let fileAccess = FilePrivacy.granted(home: context.home)
-        let permissions = PermissionState(
-            screenRecording: ScreenCapture.permissionGranted(),
-            accessibility: AccessibilityBridge.trusted(),
-            fileAccess: fileAccess)
+        let fileAccess = context.mode == .nativeAqua && FilePrivacy.granted(home: context.home)
+        let permissions = context.mode == .headless
+            ? PermissionState(screenRecording: false, accessibility: false, fileAccess: fileAccess)
+            : PermissionState(
+                screenRecording: ScreenCapture.permissionGranted(),
+                accessibility: AccessibilityBridge.trusted(),
+                fileAccess: fileAccess)
         let state = currentState(verdict: verdict, permissions: permissions)
-        let geometry = ScreenCapture.mainDisplayGeometry()
+        let geometry = context.mode == .headless
+            ? DisplayGeometry(width: 0, height: 0, pixelWidth: 0, pixelHeight: 0, scale: 1)
+            : ScreenCapture.mainDisplayGeometry()
 
         var object: [String: JSONValue] = [
             "space": .string(context.spaceName),
@@ -191,8 +220,17 @@ struct Operations {
             "uid": .int(Int(context.uid)),
             "user": .string(context.username),
             "state": .string(state.rawValue),
-            "stateLabel": .string(state.displayName),
+            "stateLabel": .string(context.mode == .headless
+                ? NSLocalizedString("Headless running", comment: "")
+                : state.displayName),
             "acceptsInput": .bool(state.acceptsInput),
+            "backend": .string(context.mode.rawValue),
+            "capabilities": .obj([
+                "gui": .bool(context.mode == .nativeAqua),
+                "exec": .bool(true),
+                "screenshot": .bool(context.mode == .nativeAqua),
+                "input": .bool(context.mode == .nativeAqua),
+            ]),
             "worker": .bool(true),
             "workerPid": .int(Int(getpid())),
             "workerUptimeSeconds": .int(Int(Date().timeIntervalSince(context.startedAt))),
@@ -202,6 +240,8 @@ struct Operations {
             "session": .obj([
                 "verdict": .string(verdictName(verdict)),
                 "onConsole": .bool(verdict == .isConsole || verdict == .indeterminate),
+                "mode": .string(context.mode.rawValue),
+                "phase": .string(currentSessionPhase(verdict: verdict).rawValue),
             ]),
             // Why input would be refused, without having to try it: the same
             // verdict the input path gates on, so a client can show "the desktop
@@ -236,14 +276,15 @@ struct Operations {
             // nothing (§53), and the answer stands when the desktop is not ready,
             // because a capability does not depend on the session's state.
             "clipboard": .obj([
-                "bridge": .bool(true),
-                "files": .bool(true),
+                "bridge": .bool(context.mode == .nativeAqua),
+                "files": .bool(context.mode == .nativeAqua),
                 "maxTextBytes": .int(ClipboardLimits.maxTextBytes),
                 "maxFiles": .int(ClipboardLimits.maxFiles),
                 "maxFileBytes": .int(ClipboardLimits.maxFileBytes),
             ]),
         ]
-        if let retina = ScreenCapture.retinaViewerDisplay() {
+        if context.mode == .nativeAqua,
+           let retina = ScreenCapture.retinaViewerDisplay() {
             object["retinaDisplay"] = .obj([
                 "id": .int(Int(retina.id)),
                 "originX": .double(retina.originX),
@@ -278,12 +319,20 @@ struct Operations {
     /// collapsing them keeps a caller from treating the unprovable case as the
     /// safe one.
     func currentState(verdict: SessionVerdict, permissions: PermissionState) -> SpaceState {
+        if context.mode == .headless { return .needsLogin }
         switch verdict {
         case .isConsole, .indeterminate: return .console
         case .noWindowServer: return .error
         case .usable:
             return permissions.allGranted ? .ready : .needsPermission
         }
+    }
+
+    private func currentSessionPhase(verdict: SessionVerdict) -> AgentSessionPhase {
+        if context.mode == .headless { return .headlessRunning }
+        if context.desktopReadiness().gaps.contains(.locked) { return .desktopLocked }
+        if verdict == .usable, context.desktopReadiness().isReady { return .workerReady }
+        return .workerStarting
     }
 
     private func verdictName(_ verdict: SessionVerdict) -> String {

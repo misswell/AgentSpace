@@ -29,7 +29,7 @@ export function registerSessionTools(server: McpServer, bridge: Bridge): void {
     title: "Agent desktop capability guide", inputSchema: {}, annotations: readonly,
     description: "Discover the available system-operation tools, workflows, required permissions and human-only boundaries. This describes the API; use status for the live account's readiness.",
   }, async () => ({ content: [{ type: "text", text: JSON.stringify({
-    scope: "Existing standard macOS account's own background Aqua session. Call agent_list then agent_status before acting.",
+    scope: "Existing standard macOS account. Its Worker reports backend=nativeAqua for GUI tools or backend=headless for status/exec without a desktop. Call agent_list then agent_status before acting.",
     workflows: {
       apps: "apps_available → launch/activate → apps; app can be a bundle ID, name, path or running PID.",
       controls: "ax_snapshot → ax_perform (AXPress/AXShowMenu/etc from actions), or ax_set_value on a unique writable control. Use screenshot and point input for custom controls.",
@@ -41,7 +41,7 @@ export function registerSessionTools(server: McpServer, bridge: Bridge): void {
       diagnostics: "doctor returns every installation check with its status, detail and fix — helper, Fast User Switching, each worker, socket paths, grants, registry, and whether configured AI clients can launch this install's MCP service. A failed check is part of the report, not a tool error. diagnostics returns the redacted support bundle for a bug report.",
     },
     permissions: { inputAndAX: "Accessibility", screenshots: "Screen Recording", protectedFiles: "Full Disk Access when needed; optional" },
-    boundaries: ["No fallback to the human's physical console", "No root/admin execution, account lifecycle or TCC bypass", "Login, unlock, password prompts and privacy grants require a human in macOS", "An app must expose AX or accept input; unsupported controls return errors"],
+    boundaries: ["No fallback to the human's physical console", "No root/admin execution, account lifecycle or TCC bypass", "Login, unlock, password prompts and privacy grants require a human in macOS", "A headless Worker supports status and exec only; screenshots, AX, apps, windows, clipboard and input return NO_WINDOW_SERVER", "An app must expose AX or accept input; unsupported controls return errors"],
     workerUpgrade: "resource.open, clipboard.read/write and ax.setValue require Worker 0.1.82+. METHOD_NOT_FOUND means update/reinstall the Worker through AgentSpace.",
     naming: "agent_* and agentspace_* have identical schemas and behavior; agent_open_desktop opens the viewer on the human's screen only when requested.",
   }, null, 2) }] }));

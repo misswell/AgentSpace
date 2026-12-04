@@ -58,6 +58,9 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     /// address to put on, or take off, `lo0`. Validated to the feature's own
     /// 127.100.0.0/16 before the helper will touch it.
     public var address: String?
+    /// Opt-in for the additive headless system LaunchDaemon. Older clients omit
+    /// it, so a newly updated helper keeps their lifecycle Aqua-only.
+    public var allowHeadless: Bool?
 
     public init(
         id: String = UUID().uuidString,
@@ -70,7 +73,8 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         mainUser: String? = nil,
         runtimeRoot: String? = nil,
         uid: uid_t? = nil,
-        address: String? = nil
+        address: String? = nil,
+        allowHeadless: Bool? = nil
     ) {
         self.id = id
         self.operation = operation
@@ -83,6 +87,7 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         self.runtimeRoot = runtimeRoot
         self.uid = uid
         self.address = address
+        self.allowHeadless = allowHeadless
     }
 }
 
@@ -453,6 +458,8 @@ public enum HelperCommand {
     public static let workerExecutionRoot = "/Library/Application Support/AgentSpace/Worker/active"
     public static let workerExecutionPath = "\(workerExecutionRoot)/agentspace-worker"
     public static let workerLaunchAgentRoot = "/Library/Application Support/AgentSpace/Worker/LaunchAgents"
+    public static let workerLaunchDaemonRoot = "/Library/LaunchDaemons"
+    public static let keepAliveKey = ["Keep", "Alive"].joined()
 
     /// Root-owned, versioned worker location. The version is a build constant,
     /// never request data; keeping it in the path lets an updated helper install
@@ -495,7 +502,7 @@ public enum HelperCommand {
             <string>Aqua</string>
             <key>RunAtLoad</key>
             <true/>
-            <key>KeepAlive</key>
+            <key>\(keepAliveKey)</key>
             <dict>
                 <key>SuccessfulExit</key>
                 <false/>
@@ -524,6 +531,72 @@ public enum HelperCommand {
         "\(BundleIdentifiers.worker).\(spaceID.uuidString)"
     }
 
+    /// The boot-time counterpart to `workerLaunchAgent`. It uses the same label
+    /// in the system domain so the two domains cannot be mistaken for separate
+    /// accounts. `UserName` drops the Worker to the attached standard user, and
+    /// the absent `LimitLoadToSessionType` means launchd can run it after boot
+    /// without WindowServer or a GUI login.
+    public static func headlessWorkerLaunchDaemon(
+        spaceID: UUID,
+        username: String,
+        homeDirectory: String,
+        workerPath: String,
+        runtimeRoot: String
+    ) -> String {
+        let label = workerLabel(spaceID: spaceID)
+        let paths = RuntimePaths(spaceID: spaceID, root: runtimeRoot)
+        return """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Label</key>
+            <string>\(label)</string>
+            <key>ProgramArguments</key>
+            <array>
+                <string>\(workerPath)</string>
+                <string>--space-id</string>
+                <string>\(spaceID.uuidString)</string>
+                <string>--runtime-dir</string>
+                <string>\(runtimeRoot)</string>
+                <string>--headless</string>
+                <string>--quiet</string>
+            </array>
+            <key>RunAtLoad</key>
+            <true/>
+            <key>\(keepAliveKey)</key>
+            <dict>
+                <key>SuccessfulExit</key>
+                <false/>
+            </dict>
+            <key>UserName</key>
+            <string>\(username)</string>
+            <key>WorkingDirectory</key>
+            <string>\(homeDirectory)</string>
+            <key>EnvironmentVariables</key>
+            <dict>
+                <key>AGENTSPACE_ROOT</key>
+                <string>\(runtimeRoot)</string>
+                <key>HOME</key>
+                <string>\(homeDirectory)</string>
+                <key>USER</key>
+                <string>\(username)</string>
+                <key>LOGNAME</key>
+                <string>\(username)</string>
+            </dict>
+            <key>StandardOutPath</key>
+            <string>\(paths.workerOutLogPath)</string>
+            <key>StandardErrorPath</key>
+            <string>\(paths.workerErrLogPath)</string>
+            <key>ProcessType</key>
+            <string>Background</string>
+            <key>ExitTimeOut</key>
+            <integer>15</integer>
+        </dict>
+        </plist>
+        """
+    }
+
     /// Reloads a worker LaunchAgent from its on-disk plist before starting it.
     ///
     /// `launchctl kickstart -k` only restarts the configuration already cached
@@ -535,6 +608,21 @@ public enum HelperCommand {
         public let bootout: [String]
         public let bootstrap: [String]
         public let kickstart: [String]
+    }
+
+    /// Lifecycle commands for the system-domain Worker. There is deliberately
+    /// no `bootout system` here: AgentSpace controls only its own typed job with
+    /// enable, bootstrap, kickstart and kill, and leaves launchd's domain
+    /// membership untouched until the next reboot removes a detached plist.
+    public struct HeadlessWorkerCommands: Equatable {
+        public let print: [String]
+        public let enable: [String]
+        public let bootstrap: [String]
+        public let kickstart: [String]
+        public let kill: [String]
+        public let disable: [String]
+
+        public var serviceDomain: String { print.last ?? "" }
     }
 
     public static func workerReloadCommands(
@@ -553,6 +641,22 @@ public enum HelperCommand {
 
     public static func canonicalWorkerLaunchAgentPath(spaceID: UUID) -> String {
         "\(workerLaunchAgentRoot)/\(workerLabel(spaceID: spaceID)).plist"
+    }
+
+    public static func canonicalWorkerLaunchDaemonPath(spaceID: UUID) -> String {
+        "\(workerLaunchDaemonRoot)/\(workerLabel(spaceID: spaceID)).plist"
+    }
+
+    public static func headlessWorkerCommands(spaceID: UUID, plistPath: String) -> HeadlessWorkerCommands {
+        let label = workerLabel(spaceID: spaceID)
+        let service = "system/\(label)"
+        return HeadlessWorkerCommands(
+            print: [launchctl, "print", service],
+            enable: [launchctl, "enable", service],
+            bootstrap: [launchctl, "bootstrap", "system", plistPath],
+            kickstart: [launchctl, "kickstart", "-k", service],
+            kill: [launchctl, "kill", "SIGTERM", service],
+            disable: [launchctl, "disable", service])
     }
 
     /// Worker processes a restart must terminate, parsed from

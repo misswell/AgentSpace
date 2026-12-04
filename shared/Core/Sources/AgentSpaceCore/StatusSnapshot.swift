@@ -35,6 +35,7 @@ public enum StatusSnapshot {
         spaceId: UUID,
         spaceName: String,
         verdict: String,
+        backend: WorkerMode = .nativeAqua,
         at date: Date = Date()
     ) -> Data {
         let formatter = ISO8601DateFormatter()
@@ -46,6 +47,7 @@ public enum StatusSnapshot {
             "spaceId": spaceId.uuidString,
             "spaceName": spaceName,
             "verdict": verdict,
+            "backend": backend.rawValue,
             "writtenAt": formatter.string(from: date),
         ]
         return (try? JSONSerialization.data(

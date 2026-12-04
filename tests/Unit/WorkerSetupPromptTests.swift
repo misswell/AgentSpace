@@ -53,8 +53,8 @@ final class WorkerSetupPromptTests: XCTestCase {
         let main = try workerMain
         let stripped = main.filter { !$0.isWhitespace }
         XCTAssertTrue(
-            stripped.contains("ifpaths.root==RuntimePaths.root,desktopReadiness.isReady{"),
-            "the ask runs in the production installation and is exempt for a temporary root")
+            stripped.contains("ifmode==.nativeAqua,paths.root==RuntimePaths.root,desktopReadiness.isReady{"),
+            "the ask is Aqua-only, runs in the production installation, and is exempt for a temporary root")
         // The ask sits after the desktop wait, before the sockets bind — the
         // bind is what makes the worker answer, and setup must not depend on
         // an RPC to happen.

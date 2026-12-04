@@ -279,12 +279,12 @@ function screenshotResult(value: unknown): ToolResult {
 
 // MARK: - Server
 
-const INSTRUCTIONS = `AgentSpace gives every AI agent its own macOS account and desktop. Each agent account is a real macOS user with its own background desktop session, so an agent can click, type, launch apps and take screenshots without disturbing the human's own screen. This server is a thin bridge to the local \`agentspace\` CLI; it never drives the GUI itself and never falls back to your console session.
+const INSTRUCTIONS = `AgentSpace gives every AI agent its own macOS account. When that account already has an Aqua session, the Worker reuses it so an agent can click, type, launch apps and take screenshots without disturbing the human's own screen. Without a GUI login, a system-domain headless Worker keeps agent_list, agent_status and agent_exec available; GUI tools return NO_WINDOW_SERVER until a person signs in through macOS. This server is a thin bridge to the local \`agentspace\` CLI; it never drives the GUI itself and never falls back to your console session.
 
 Tool names: every agent_* tool has an agentspace_* alias with the same schema and behavior. Prefer agent_* in new work. agent_capabilities describes the full surface; agent_open_desktop is a human-facing viewer entry.
 
 Recommended loop:
-1. agent_status — confirm the account exists, its worker is running, and its session permits input. Check accessibility/screenRecording here first; fileAccess is optional and only says whether macOS-protected folders in that account are readable.
+1. agent_status — confirm the account exists, its worker is running, and inspect backend/mode. backend=nativeAqua plus session.verdict=usable permits GUI tools. backend=headless means status and exec work while screenshots, AX, apps, windows, clipboard and input are unavailable. Check accessibility/screenRecording for nativeAqua; fileAccess is optional and only says whether macOS-protected folders in that account are readable.
 2. agent_ax_snapshot or agent_screenshot — inspect before acting. Find installed applications with agent_apps_available and window identities with agent_windows.
 3. Prefer named AX actions (agent_ax_perform) or a unique writable value (agent_ax_set_value). For custom controls, reason about the image.
 4. agent_input — send one batch of actions (fewer round trips, validated before execution), or use agent_click/type/key/scroll/drag/move.

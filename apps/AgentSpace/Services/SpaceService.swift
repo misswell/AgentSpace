@@ -12,6 +12,9 @@ struct SpaceSnapshot: Identifiable, Equatable {
     var space: AgentAccount
     var workerOnline: Bool = false
     var workerPID: Int?
+    /// Which backend answered. `nil` means a Worker from before the mode field
+    /// existed, and must retain the old GUI-only interpretation.
+    var backend: WorkerMode?
     var sessionVerdict: String?
     var desktopReady: Bool?
     var desktopLocked = false
@@ -50,7 +53,10 @@ struct SpaceSnapshot: Identifiable, Equatable {
 
     var displayState: SpaceState { desktopLocked ? .needsLogin : effectiveState }
     var statusDisplayName: String {
-        desktopLocked ? NSLocalizedString("Locked", comment: "") : effectiveState.displayName
+        if backend == .headless {
+            return NSLocalizedString("Headless running", comment: "")
+        }
+        return desktopLocked ? NSLocalizedString("Locked", comment: "") : effectiveState.displayName
     }
 
     /// The state to *show*, which is not always the state that was stored. A
@@ -72,10 +78,22 @@ struct SpaceSnapshot: Identifiable, Equatable {
             stored: space.state,
             workerOnline: workerOnline,
             sessionVerdict: sessionVerdict,
-            permissionProblem: problem?.code,
+            permissionProblem: backend == .headless ? nil : problem?.code,
             hasGraphicalSession: workerOnline
                 ? nil
-                : graphicalSession ?? SystemSessions.hasLiveProcesses(uid: space.uid))
+                : graphicalSession ?? SystemSessions.hasLiveProcesses(uid: space.uid),
+            backend: backend)
+    }
+
+    var sessionPhase: AgentSessionPhase {
+        AgentSessionState.phase(
+            workerOnline: workerOnline,
+            backend: backend,
+            sessionVerdict: sessionVerdict,
+            desktopReady: desktopReady,
+            desktopLocked: desktopLocked,
+            graphicalSession: graphicalSession ?? SystemSessions.hasLiveProcesses(uid: space.uid),
+            hasProblem: problem != nil)
     }
 
     var isRefusalExpected: Bool {
@@ -97,7 +115,11 @@ extension SpaceSnapshot {
     /// Offline or locked, signing in is the action that unblocks everything the
     /// card offers, so the door is that card's prominent button. Otherwise it is
     /// a way to keep eyes on the other session while approving.
-    var signInDoorIsUrgent: Bool { !workerOnline || desktopLocked }
+    var signInDoorIsUrgent: Bool {
+        (backend == .headless && graphicalSession != true)
+            || !workerOnline
+            || desktopLocked
+    }
 }
 
 /// The GUI's bridge to the core, and the only place the app touches the worker.
@@ -237,6 +259,7 @@ final class SpaceService {
         if let result = response.result {
             snapshot.workerOnline = true
             snapshot.workerPID = result["workerPid"]?.intValue
+            snapshot.backend = result["backend"]?.stringValue.flatMap(WorkerMode.init(rawValue:))
             snapshot.sessionVerdict = result["session"]?["verdict"]?.stringValue
             snapshot.desktopReady = result["desktop"]?["ready"]?.boolValue
             snapshot.desktopLocked = result["desktop"]?["missing"]?.arrayValue?.contains(.string("locked")) ?? false
@@ -276,6 +299,13 @@ final class SpaceService {
                 snapshot.resources = Self.usage(from: resources)
             }
             snapshot.lastRefreshed = Date()
+            // A GUI login can finish while the system-domain headless Worker
+            // already owns the socket. Ask the helper so the account page can
+            // offer the existing Aqua session and swap through the normal typed
+            // start path instead of asking the person to sign in again.
+            if snapshot.backend == .headless, !Thread.isMainThread {
+                snapshot.graphicalSession = Self.desktopSession(of: space)
+            }
         }
         return snapshot
     }

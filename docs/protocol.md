@@ -90,10 +90,10 @@ failure cannot be accidentally advertised as retryable.
 ```json
 {
   "protocol": 1,
-  "worker": { "version": "0.1.0", "pid": 55007 },
+  "worker": { "version": "0.1.0", "pid": 55007, "mode": "nativeAqua" },
   "space": { "id": "…", "name": "Frontend" },
   "user": { "uid": 502, "name": "_agentspace_a37f91", "home": "/Users/_agentspace_a37f91" },
-  "session": { "verdict": "usable", "onConsole": false, "permitsInput": true, "windowServer": true },
+  "session": { "verdict": "usable", "onConsole": false, "permitsInput": true, "windowServer": true, "mode": "nativeAqua", "phase": "WORKER_READY" },
   "display": { "width": 1920, "height": 1080, "pixelWidth": 3840, "pixelHeight": 2160, "scale": 2 },
   "permissions": { "screenRecording": true, "accessibility": true, "fileAccess": false },
   "requiresToken": true
@@ -102,6 +102,12 @@ failure cannot be accidentally advertised as retryable.
 
 `session.verdict` is one of `usable`, `isConsole`, `noWindowServer`,
 `indeterminate`. Only `usable` sets `permitsInput: true`.
+
+`worker.mode` is `nativeAqua` or `headless`. A pre-headless Worker omits it and
+must retain the old Aqua-only interpretation. A headless Worker reports
+`session.verdict=noWindowServer`, zero display dimensions,
+`capabilities.gui=false`, `capabilities.exec=true`, and serves only
+`hello`, `status`, `ports.list`, `exec` and `shutdown`.
 
 `permissions.fileAccess` is Full Disk Access — the grant that decides whether
 this account's worker may read the folders macOS protects. It is **optional**:
@@ -120,15 +126,22 @@ seconds and §53 wants that to be nearly free.
 ```json
 {
   "space": "Frontend", "spaceId": "…", "uid": 502, "user": "_agentspace_a37f91",
-  "state": "ready", "stateLabel": "Ready", "acceptsInput": true,
+  "state": "ready", "stateLabel": "Ready", "acceptsInput": true, "backend": "nativeAqua",
+  "capabilities": { "gui": true, "exec": true, "screenshot": true, "input": true },
   "worker": true, "workerPid": 55007, "workerUptimeSeconds": 412,
   "screenRecording": true, "accessibility": true, "fileAccess": false,
-  "session": { "verdict": "usable", "onConsole": false },
+  "session": { "verdict": "usable", "onConsole": false, "mode": "nativeAqua", "phase": "WORKER_READY" },
   "display": { "width": 1920, "height": 1080, "pixelWidth": 3840, "pixelHeight": 2160, "scale": 2 },
   "workspace": { "confined": true, "allowedRoots": ["…"], "writableRoots": ["…"] },
   "resources": { "cpuPercent": 8.4, "memoryBytes": 1460000000, "processCount": 47 }
 }
 ```
+
+A headless Worker returns `"backend":"headless"` and
+`"state":"needsLogin"`. That persisted-compatible state means the Aqua desktop
+is absent, while `session.phase="HEADLESS_RUNNING"` and
+`capabilities.exec=true` say the background runtime is usable. Every GUI method
+outside the headless set above returns the existing `NO_WINDOW_SERVER` error.
 
 Only `"resources": "disk"` runs the walk, and the block then also carries:
 

@@ -337,6 +337,21 @@ final class HelperService: NSObject, HelperXPCProtocol {
                 }
             }
 
+            // Install the boot-time daemon last. Every operation above can
+            // fail; none of those failures may leave behind a plist that would
+            // start an unreviewed Worker after the next reboot.
+            let headless: HeadlessBackend.Installation?
+            if request.allowHeadless == true {
+                headless = try HeadlessBackend.install(
+                    spaceID: spaceID,
+                    username: username,
+                    homeDirectory: home,
+                    workerPath: HelperCommand.workerExecutionPath,
+                    runtimeRoot: runtimeRoot)
+            } else {
+                headless = nil
+            }
+
             log.info("installed worker for \(username) at \(installedWorker)")
             return HelperResponse(id: request.id, result: .obj([
                 "username": .string(username),
@@ -344,6 +359,7 @@ final class HelperService: NSObject, HelperXPCProtocol {
                 "versionedWorkerPath": .string(installedWorker),
                 "launchAgentPath": .string(plistURL.path),
                 "canonicalLaunchAgentPath": .string(canonicalPlist),
+                "headlessLaunchDaemonPath": headless.map { .string($0.plistPath) } ?? .null,
                 "label": .string(HelperCommand.workerLabel(spaceID: spaceID)),
                 "runtimeDirectory": .string(runtimeDirectory),
             ]))
@@ -370,8 +386,17 @@ final class HelperService: NSObject, HelperXPCProtocol {
             ?? "/Users/\(username)"
         let launchAgents = "\(home)/Library/LaunchAgents"
         let label = HelperCommand.workerLabel(spaceID: spaceID)
+        let headless = HeadlessBackend.descriptor(spaceID: spaceID)
 
         do {
+            let headlessRemoved: Bool
+            do {
+                headlessRemoved = try HeadlessBackend.uninstall(headless)
+            } catch {
+                return HelperResponse(id: request.id, error: AgentSpaceError(
+                    code: .helperRejected,
+                    message: "could not remove the headless worker: \(error.localizedDescription)"))
+            }
             let stopped = CommandRunner.run(
                 [HelperCommand.launchctl, "bootout", "gui/\(uidValue)/\(label)"], timeout: 30)
             let absent = stopped.standardError.localizedCaseInsensitiveContains("not found")
@@ -384,6 +409,9 @@ final class HelperService: NSObject, HelperXPCProtocol {
                 ])
             }
             var removed: [String] = []
+            if headlessRemoved {
+                removed.append(headless.plistPath)
+            }
             let canonicalPlist = HelperCommand.canonicalWorkerLaunchAgentPath(spaceID: spaceID)
             try refuseSymbolicLink(at: canonicalPlist)
             if FileManager.default.fileExists(atPath: canonicalPlist) {
@@ -642,17 +670,22 @@ final class HelperService: NSObject, HelperXPCProtocol {
         guard let username = request.username, let spaceID = request.spaceID else {
             return HelperResponse(id: request.id, error: AgentSpaceError(code: .helperRejected, message: "this operation needs a username and a space ID"))
         }
+        guard let runtimeRoot = request.runtimeRoot else {
+            return HelperResponse(id: request.id, error: AgentSpaceError(
+                code: .helperRejected, message: "this operation needs the runtime root"))
+        }
+        _ = runtimeRoot
         guard let uidValue = uid(of: username) ?? attachmentRecord(for: request)?.uid ?? request.uid else {
             return HelperResponse(id: request.id, error: AgentSpaceError(
                 code: .helperRejected, message: "could not resolve the attached account uid"))
         }
         let label = HelperCommand.workerLabel(spaceID: spaceID)
-        let domain = "gui/\(uidValue)/\(label)"
+        let guiDomain = "gui/\(uidValue)/\(label)"
+        let headless = HeadlessBackend.descriptor(spaceID: spaceID)
 
-        let result: CommandRunner.Result
         if start {
-            let plist = HelperCommand.canonicalWorkerLaunchAgentPath(spaceID: spaceID)
             do {
+                let plist = HelperCommand.canonicalWorkerLaunchAgentPath(spaceID: spaceID)
                 try refuseSymbolicLink(at: plist)
                 try requireRootOwnedRegularFile(plist)
 
@@ -670,13 +703,35 @@ final class HelperService: NSObject, HelperXPCProtocol {
                     exitCode: probe.exitCode,
                     output: probe.standardOutput,
                     errorOutput: probe.standardError)
-                if case .absent = verdict {
-                    log.info("startWorker: gui/\(uidValue) has no desktop session (launchd exit \(probe.exitCode))")
+                switch WorkerStartDecision.decide(
+                    allowHeadless: request.allowHeadless == true,
+                    aqua: verdict) {
+                case .headless:
+                    log.info("startWorker: gui/\(uidValue) is absent; starting headless backend")
+                    try HeadlessBackend.start(headless)
+                    return HelperResponse(id: request.id, result: .obj([
+                        "label": .string(label),
+                        "domain": .string("system/\(label)"),
+                        "backend": .string(WorkerMode.headless.rawValue),
+                        "started": .bool(true),
+                    ]))
+                case .needsLogin:
+                    log.info("startWorker: gui/\(uidValue) is absent; headless is not enabled by this caller")
                     return HelperResponse(id: request.id, error: AgentSpaceError(
                         code: .sessionNotReady,
                         message: "\(username) has no desktop session yet, so its worker was not started",
                         recoverable: true))
+                case .nativeAqua:
+                    break
                 }
+
+                // A background headless Worker may be serving this account
+                // while its Aqua login finishes. Stop only this exact job before
+                // the GUI Worker takes the shared runtime.
+                if FileManager.default.fileExists(atPath: headless.plistPath) {
+                    try HeadlessBackend.stop(headless)
+                }
+                terminateUnmanagedWorkerProcesses(uid: uidValue)
 
                 let commands = HelperCommand.workerReloadCommands(
                     uid: uidValue, spaceID: spaceID, plistPath: plist)
@@ -695,7 +750,7 @@ final class HelperService: NSObject, HelperXPCProtocol {
                 // that may answer afterwards.
                 terminateUnmanagedWorkerProcesses(uid: uidValue)
 
-                let bootstrapped = runWithLaunchdRetries(commands.bootstrap) {
+                let bootstrapped = runWithLaunchdRetries(commands.bootstrap, onRetry: {
                     // A refusal can be launchd still holding the previous
                     // registration — the label (17) or a half-removed job
                     // (125). Ask for that removal again before repeating the
@@ -703,7 +758,7 @@ final class HelperService: NSObject, HelperXPCProtocol {
                     // an immediate 112 and costs nothing.
                     let again = CommandRunner.run(commands.bootout, timeout: 60)
                     log.info("\(again.displayCommand) → exit \(again.exitCode)")
-                }
+                })
                 guard bootstrapped.ok else {
                     if LaunchdDomain.isTransientStatus(bootstrapped.exitCode) {
                         return HelperResponse(id: request.id, error: AgentSpaceError(
@@ -718,34 +773,57 @@ final class HelperService: NSObject, HelperXPCProtocol {
                     ])
                 }
 
-                result = runWithLaunchdRetries(commands.kickstart)
+                let result = runWithLaunchdRetries(commands.kickstart)
+                guard result.ok else {
+                    if LaunchdDomain.isTransientStatus(result.exitCode) {
+                        return HelperResponse(id: request.id, error: AgentSpaceError(
+                            code: .sessionNotReady,
+                            message: "\(username)'s desktop session is still starting and did not start its worker yet (launchd exit \(result.exitCode))",
+                            recoverable: true))
+                    }
+                    return HelperResponse(id: request.id, error: AgentSpaceError(
+                        code: .helperRejected,
+                        message: "start failed: \(result.standardError.isEmpty ? "exit \(result.exitCode)" : result.standardError)"))
+                }
+                return HelperResponse(id: request.id, result: .obj([
+                    "label": .string(label),
+                    "domain": .string(guiDomain),
+                    "backend": .string(WorkerMode.nativeAqua.rawValue),
+                    "started": .bool(true),
+                ]))
             } catch {
                 return HelperResponse(id: request.id, error: AgentSpaceError(
                     code: .helperRejected,
                     message: "start failed: \(error.localizedDescription)"))
             }
         } else {
-            result = CommandRunner.run(
-                [HelperCommand.launchctl, "bootout", domain], timeout: 60)
-            log.info("\(result.displayCommand) → exit \(result.exitCode)")
-        }
-
-        guard result.ok else {
-            if start, LaunchdDomain.isTransientStatus(result.exitCode) {
+            do {
+                if FileManager.default.fileExists(atPath: headless.plistPath) {
+                    try HeadlessBackend.stop(headless)
+                }
+            } catch {
                 return HelperResponse(id: request.id, error: AgentSpaceError(
-                    code: .sessionNotReady,
-                    message: "\(username)'s desktop session is still starting and did not start its worker yet (launchd exit \(result.exitCode))",
-                    recoverable: true))
+                    code: .helperRejected,
+                    message: "could not stop the headless worker: \(error.localizedDescription)"))
             }
-            return HelperResponse(id: request.id, error: AgentSpaceError(
-                code: .helperRejected,
-                message: "\(start ? "start" : "stop") failed: \(result.standardError.isEmpty ? "exit \(result.exitCode)" : result.standardError)"))
+            let result = CommandRunner.run(
+                [HelperCommand.launchctl, "bootout", guiDomain], timeout: 60)
+            log.info("\(result.displayCommand) → exit \(result.exitCode)")
+            guard result.ok || LaunchdDomain.isTransientStatus(result.exitCode) else {
+                return HelperResponse(id: request.id, error: AgentSpaceError(
+                    code: .helperRejected,
+                    message: "stop failed: \(result.standardError.isEmpty ? "exit \(result.exitCode)" : result.standardError)"))
+            }
+            return HelperResponse(id: request.id, result: .obj([
+                "label": .string(label),
+                "domain": .string(guiDomain),
+                "backendsStopped": .array([
+                    .string(WorkerMode.nativeAqua.rawValue),
+                    .string(WorkerMode.headless.rawValue),
+                ]),
+                "started": .bool(false),
+            ]))
         }
-        return HelperResponse(id: request.id, result: .obj([
-            "label": .string(label),
-            "domain": .string(domain),
-            "started": .bool(start),
-        ]))
     }
 
     /// Runs one launchctl command, asking again while launchd answers with a
@@ -807,6 +885,7 @@ final class HelperService: NSObject, HelperXPCProtocol {
         let verdict = LaunchdDomain.verdict(exitCode: result.exitCode, output: result.standardOutput,
                                             errorOutput: result.standardError)
         let printedBytes = Int(result.standardOutput.utf8.count)
+        let graphical = NativeAquaBackend.graphicalSessionAvailable(verdict)
         log.info("sessionInfo gui/\(uid) → exit \(result.exitCode) "
             + "bytes=\(printedBytes) domain=\(verdict.wireValue)")
 
@@ -817,7 +896,7 @@ final class HelperService: NSObject, HelperXPCProtocol {
         return HelperResponse(id: request.id, result: .obj([
             "username": .string(username),
             "uid": .int(Int(uid)),
-            "hasGraphicalSession": .bool(verdict == .graphical),
+            "hasGraphicalSession": .bool(graphical == true),
             "sessionDomain": .string(verdict.wireValue),
             "detail": .string(verdict.detail(domain: "gui/\(uid)", bytes: printedBytes)),
         ]))

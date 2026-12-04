@@ -450,12 +450,13 @@ final class HelperValidationTests: XCTestCase {
         let request = HelperRequest(
             id: "x", operation: .helperStatus, spaceID: UUID(), username: "_agentspace_a1b2c3",
             displayName: "x", password: "x", removeHome: true, mainUser: "guofeng",
-            runtimeRoot: "/tmp/x", address: "127.100.4.5")
+            runtimeRoot: "/tmp/x", address: "127.100.4.5", allowHeadless: true)
         let encoded = try! JSONEncoder().encode(request)
         let json = try! JSONSerialization.jsonObject(with: encoded) as! [String: Any]
         let allowed: Set<String> = [
             "id", "operation", "spaceID", "username", "displayName",
             "password", "removeHome", "mainUser", "runtimeRoot", "address",
+            "allowHeadless",
         ]
         XCTAssertEqual(Set(json.keys), allowed,
                        "the wire format gained a field; confirm it cannot carry a command")

@@ -52,7 +52,7 @@ final class WorkerBootstrapRetryTests: XCTestCase {
 
     func testTheStartPathAsksLaunchdAgainWhileTheStatusCanChange() throws {
         let start = body(of: "workerControl", in: try helperService)
-        XCTAssertTrue(start.contains("runWithLaunchdRetries(commands.bootstrap)"),
+        XCTAssertTrue(start.contains("runWithLaunchdRetries(commands.bootstrap,onRetry:{"),
                       "the bootstrap is asked once again, so a settling domain costs a press")
         XCTAssertTrue(start.contains("runWithLaunchdRetries(commands.kickstart)"),
                       "the kickstart of the same domain can be refused for the same reason")
@@ -71,8 +71,10 @@ final class WorkerBootstrapRetryTests: XCTestCase {
                       "the start path no longer reads the domain state")
         XCTAssertTrue(start.contains("\"print\",\"gui/\\(uidValue)\""),
                       "the start path must ask launchd for the account's own GUI domain")
-        XCTAssertTrue(start.contains("ifcase.absent=verdict"),
-                      "an absent domain cannot be cured by waiting and must fail at once")
+        XCTAssertTrue(start.contains("switchWorkerStartDecision.decide(allowHeadless:request.allowHeadless==true,aqua:verdict)"),
+                      "an absent domain must reach the typed headless-or-needs-login decision")
+        XCTAssertTrue(start.contains("case.needsLogin:"),
+                      "a caller that did not opt into headless must fail at once")
     }
 
     /// §411: 125 is what a settling login answers and what a signed-out account
@@ -87,7 +89,7 @@ final class WorkerBootstrapRetryTests: XCTestCase {
             "the pre-check must ask through the window for 125 and for nothing else")
         let read = try XCTUnwrap(start.range(of: "LaunchdDomain.verdict("))
         XCTAssertLessThan(asked.upperBound, read.lowerBound, "the wait must come before the verdict is read")
-        XCTAssertLessThan(read.lowerBound, start.range(of: "ifcase.absent=verdict")?.lowerBound ?? start.endIndex)
+        XCTAssertLessThan(read.lowerBound, start.range(of: "case.needsLogin:")?.lowerBound ?? start.endIndex)
     }
 
     func testAnExhaustedWaitIsReportedAsASessionStateNotARefusal() throws {

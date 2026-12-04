@@ -482,7 +482,9 @@ final class AppModel: ObservableObject {
                 // The account record knows whether a session existed: one that
                 // ended needsLogin owes a first login; one whose worker was
                 // started owes exactly one more thing — its privacy grants.
-                self.provisioning?.nextStep = account.state == .needsLogin ? .finishSetup : .authorize
+                self.provisioning?.nextStep = account.state == .needsLogin
+                    ? .finishSetup
+                    : .authorize
             }
 
             // The error goes into the overlay, not `lastError`: the wizard sheet
@@ -746,7 +748,8 @@ final class AppModel: ObservableObject {
             username: space.username,
             mainUser: mainUser,
             runtimeRoot: space.runtimeRoot ?? RuntimePaths.root,
-            uid: space.uid)
+            uid: space.uid,
+            allowHeadless: true)
         do {
             let installed = try HelperClient.call(install)
             guard installed.ok else {
@@ -770,7 +773,8 @@ final class AppModel: ObservableObject {
                 username: space.username,
                 mainUser: mainUser,
                 runtimeRoot: space.runtimeRoot ?? RuntimePaths.root,
-                uid: space.uid))
+                uid: space.uid,
+                allowHeadless: true))
             guard start.ok else {
                 // The helper waits for launchd itself; this is the answer
                 // after that wait, not a single refusal. Say which condition
@@ -865,7 +869,7 @@ final class AppModel: ObservableObject {
             SpaceService().snapshot(for: account)
         }.value
         // Unlocking an existing desktop must not reinstall its healthy worker.
-        if !snapshot.workerOnline {
+        if !snapshot.workerOnline || snapshot.backend == .headless {
             let outcome = await finishPendingSetupOutcome(for: account)
             if let error = outcome.error { return .failed(presented(for: error, space: account).message) }
             snapshot = await Task.detached(priority: .userInitiated) {
@@ -906,6 +910,21 @@ final class AppModel: ObservableObject {
 
     /// §40's Stop Agent: stop the worker, keep the session. The effective
     /// state goes to offline/needsLogin on the next refresh — honestly.
+    func startWorker(_ space: AgentAccount) {
+        guard updatingWorker == nil, finishingSetup == nil else { return }
+        updatingWorker = space.id
+        Task {
+            let error = await Task.detached(priority: .userInitiated) {
+                Self.installAndStartWorker(space, mainUser: NSUserName())
+            }.value
+            self.updatingWorker = nil
+            if let error {
+                self.lastError = self.presented(for: error, space: space)
+            }
+            self.reload()
+        }
+    }
+
     func stopWorker(_ space: AgentAccount) {
         guard case .success = service.stopWorker(for: space) else { return }
         if selected?.space.id == space.id { reload() }
@@ -1150,7 +1169,8 @@ final class AppModel: ObservableObject {
                     stored: space.state,
                     workerOnline: snapshot.workerOnline,
                     accessibility: snapshot.accessibility,
-                    screenRecording: snapshot.screenRecording) else { continue }
+                    screenRecording: snapshot.screenRecording,
+                    backend: snapshot.backend) else { continue }
             reconciled.spaces[index].state = target
             changed = true
         }

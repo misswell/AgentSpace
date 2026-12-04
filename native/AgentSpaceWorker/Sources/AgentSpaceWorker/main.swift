@@ -40,6 +40,7 @@ struct Arguments {
     var check = false
     var once = false
     var quiet = false
+    var headless = false
 }
 
 func usage() -> String {
@@ -58,6 +59,7 @@ func usage() -> String {
       --token-file <path>   Read the session token from a file
       --check               Print a machine-readable readiness report and exit
       --once                Serve exactly one request, then exit
+      --headless            Serve the non-GUI runtime without an Aqua session
       --quiet               Suppress the startup banner
       --version             Print the version
       --help                Print this message
@@ -120,6 +122,7 @@ func parseArguments(_ argv: [String]) -> Result<Arguments, ArgumentError> {
         case "--check": arguments.check = true
         case "--once": arguments.once = true
         case "--quiet": arguments.quiet = true
+        case "--headless": arguments.headless = true
         case "--version":
             print(workerVersion)
             exit(0)
@@ -151,6 +154,7 @@ enum Readiness {
         var user: String
         var graphicAccess: Bool?
         var verdict: String
+        var mode: String
         var screenRecording: Bool
         var accessibility: Bool
         var fileAccess: Bool = false
@@ -165,6 +169,7 @@ enum Readiness {
                 "user": .string(user),
                 "graphicAccess": graphicAccess.map { JSONValue.bool($0) } ?? .null,
                 "sessionVerdict": .string(verdict),
+                "mode": .string(mode),
                 "screenRecording": .bool(screenRecording),
                 "accessibility": .bool(accessibility),
                 "fileAccess": .bool(fileAccess),
@@ -190,18 +195,28 @@ enum Readiness {
             problems.append("running as root: agentspace-worker must run as the AgentSpace user, never root")
         }
 
+        let mode: WorkerMode = arguments.headless ? .headless : .nativeAqua
         let source = SystemSessionInfo()
-        let graphic = source.hasGraphicAccess()
-        let verdict = SessionGuard.verdict(using: source)
-        switch verdict {
-        case .noWindowServer:
-            problems.append("no window server in this session: the worker needs a real Aqua session (log the AgentSpace user in through the GUI, not ssh)")
-        case .isConsole:
-            problems.append("this session is currently the console; the worker will start but will refuse all input")
-        case .indeterminate:
-            problems.append("CGSessionCopyCurrentDictionary did not answer; the worker will refuse all input (fail closed)")
-        case .usable:
-            break
+        let graphic: Bool?
+        let verdict: SessionVerdict
+        if mode == .headless {
+            graphic = false
+            verdict = .noWindowServer
+        } else {
+            graphic = source.hasGraphicAccess()
+            verdict = SessionGuard.verdict(using: source)
+        }
+        if mode == .nativeAqua {
+            switch verdict {
+            case .noWindowServer:
+                problems.append("no window server in this session: the GUI worker needs a real Aqua session (log the AgentSpace user in through the GUI, not ssh)")
+            case .isConsole:
+                problems.append("this session is currently the console; the worker will start but will refuse all input")
+            case .indeterminate:
+                problems.append("CGSessionCopyCurrentDictionary did not answer; the worker will refuse all input (fail closed)")
+            case .usable:
+                break
+            }
         }
 
         if !RuntimePaths.socketPathFits(socketPath) {
@@ -222,9 +237,10 @@ enum Readiness {
             user: username,
             graphicAccess: graphic,
             verdict: verdictName(verdict),
-            screenRecording: CGPreflightScreenCaptureAccess(),
-            accessibility: AXIsProcessTrusted(),
-            fileAccess: FilePrivacy.granted(home: NSHomeDirectory()),
+            mode: mode.rawValue,
+            screenRecording: mode == .nativeAqua && CGPreflightScreenCaptureAccess(),
+            accessibility: mode == .nativeAqua && AXIsProcessTrusted(),
+            fileAccess: mode == .nativeAqua && FilePrivacy.granted(home: NSHomeDirectory()),
             socketPath: socketPath,
             socketPathFits: RuntimePaths.socketPathFits(socketPath),
             problems: problems)
@@ -464,10 +480,13 @@ case .success(let arguments):
         exit(77)
     }
 
-    // Gate 2: a real Aqua session with a window server, or nothing this worker
-    // does can work. Plan §2: fail immediately rather than half-run.
+    let mode: WorkerMode = arguments.headless ? .headless : .nativeAqua
+
+    // Gate 2 applies to the GUI daemon. Its WindowServer-dependent paths must
+    // never run without an Aqua session. The explicit headless mode exists
+    // outside that session and only serves the non-GUI protocol subset.
     let readiness = Readiness.evaluate(arguments: arguments, paths: paths, socketPath: socketPath)
-    if readiness.graphicAccess == false {
+    if mode == .nativeAqua, readiness.graphicAccess == false {
         let message = "no window server in this session (SessionGetInfo reports sessionHasGraphicAccess = false). agentspace-worker only runs inside an Aqua GUI session; log the AgentSpace user in through the GUI and retry."
         Log.session.error(message)
         FileHandle.standardError.write(Data(("agentspace-worker: " + message + "\n").utf8))
@@ -526,20 +545,25 @@ case .success(let arguments):
         spaceID: spaceID,
         spaceName: arguments.spaceName,
         token: token,
-        paths: paths)
+        paths: paths,
+        mode: mode)
     else {
         FileHandle.standardError.write(Data("agentspace-worker: could not resolve the current user\n".utf8))
         exit(77)
     }
 
-    let frameManager = FrameManager(context: context)
+    let frameManager = FrameManager(
+        context: context,
+        recoverDisplayLayout: mode == .nativeAqua)
     let server = SocketServer(socketPath: socketPath, context: context, serveOnce: arguments.once, frames: frameManager)
-    let frameServer = FrameServer(context: context, manager: frameManager)
+    let frameServer = mode == .nativeAqua ? FrameServer(context: context, manager: frameManager) : nil
     // The persistent binary input channel. One endpoint per Space, shared by the
     // desktop viewer and every Fusion proxy of that account, on its own
     // user-interactive queue so a capture that is busy encoding cannot delay a
     // click.
-    let inputServer = InputServer(context: context, operations: server.operations)
+    let inputServer = mode == .nativeAqua
+        ? InputServer(context: context, operations: server.operations)
+        : nil
 
     // The ordering rule: Session → **Desktop Ready** → Capture → Input.
     //
@@ -561,8 +585,12 @@ case .success(let arguments):
     // fresh on every input call either way.
     let readinessTimeout = ProcessInfo.processInfo.environment["AGENTSPACE_DESKTOP_READY_TIMEOUT"]
         .flatMap(Double.init) ?? 15
-    let desktopReadiness = context.desktopMonitor.waitForReady(timeout: max(0, readinessTimeout))
-    if desktopReadiness.isReady {
+    let desktopReadiness = mode == .nativeAqua
+        ? context.desktopMonitor.waitForReady(timeout: max(0, readinessTimeout))
+        : context.desktopReadiness()
+    if mode == .headless {
+        Log.session.info("headless runtime ready; GUI methods are unavailable until an Aqua session exists")
+    } else if desktopReadiness.isReady {
         Log.session.info("desktop ready after \(Int(Date().timeIntervalSince(context.startedAt) * 1000))ms; capture and input may start")
     } else {
         let message = "desktop is not ready (\(desktopReadiness.summary)); the worker still binds and answers status, "
@@ -590,7 +618,7 @@ case .success(let arguments):
     // carries `AGENTSPACE_ROOT=/Library/Application Support/AgentSpace`. Testing
     // the variable for absence therefore exempted the one installation the block
     // exists for, and left it silently never running.
-    if paths.root == RuntimePaths.root, desktopReadiness.isReady {
+    if mode == .nativeAqua, paths.root == RuntimePaths.root, desktopReadiness.isReady {
         if !AXIsProcessTrusted() {
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
             _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
@@ -613,10 +641,22 @@ case .success(let arguments):
 
     do {
         try server.bind()
-        try frameServer.bind()
-        frameServer.start()
-        try inputServer.bind()
-        inputServer.start()
+        if mode == .headless {
+            // The GUI Worker can exit without running its cleanup closure, which
+            // leaves these socket files behind. Holding worker.lock proves no
+            // live GUI Worker owns them, so remove the stale endpoints before
+            // announcing a headless capability set.
+            unlink(paths.frameSocketPath)
+            unlink(paths.inputSocketPath)
+        }
+        if let frameServer {
+            try frameServer.bind()
+            frameServer.start()
+        }
+        if let inputServer {
+            try inputServer.bind()
+            inputServer.start()
+        }
     } catch SocketServer.BindError.alreadyRunning {
         let message = "another worker is already serving this agent"
         Log.worker.error(message)
@@ -661,7 +701,7 @@ case .success(let arguments):
     // the variable's absence would have exempted exactly the installation the
     // policy is for.
     let idleLock: SessionIdleLockRunner?
-    if paths.root == RuntimePaths.root {
+    if mode == .nativeAqua, paths.root == RuntimePaths.root {
         let runner = SessionIdleLockRunner(recordPath: paths.screensaverRecordPath)
         if let note = runner.apply() { Log.session.info(note) }
         idleLock = runner
@@ -686,13 +726,14 @@ case .success(let arguments):
             uid: getuid(),
             spaceId: spaceID,
             spaceName: arguments.spaceName,
-            verdict: readiness.verdict)
+            verdict: readiness.verdict,
+            backend: mode)
         try? data.write(to: URL(fileURLWithPath: paths.statusPath))
     }
     writeStatusSnapshot(.running)
 
     if !arguments.quiet {
-        let banner = "agentspace-worker \(workerVersion) uid=\(getuid()) space=\(arguments.spaceName) socket=\(socketPath) verdict=\(readiness.verdict)"
+        let banner = "agentspace-worker \(workerVersion) uid=\(getuid()) space=\(arguments.spaceName) mode=\(mode.rawValue) socket=\(socketPath) verdict=\(readiness.verdict)"
         Log.worker.info(banner)
         FileHandle.standardError.write(Data((banner + "\n").utf8))
     }
@@ -700,8 +741,8 @@ case .success(let arguments):
     // Clean shutdown: remove the socket so the next start does not trip over it
     // and so the GUI can tell the worker is gone.
     let cleanup = {
-        inputServer.stop()
-        frameServer.stop()
+        inputServer?.stop()
+        frameServer?.stop()
         frameManager.stopAll()
         writeStatusSnapshot(.stopped)
         unlink(socketPath)
