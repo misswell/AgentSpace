@@ -4,8 +4,8 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/v3-plan.md`](v3-plan.md); detailed historical evidence remains in
 [`docs/validation.md`](validation.md).
 
-Last updated: 2026-12-05 on `master`. Current public release: **0.1.112**.
-The next candidate is **0.1.114**; its notes say what it does not fix.
+Last updated: 2026-12-05 on `master`. Current public release: **0.1.114**.
+Its notes say what it does not fix.
 
 ## A closed Screen Sharing window leaves no display, and the record cannot be written (§416)
 
@@ -30,8 +30,11 @@ session; a display-less session is not ready, Open Desktop reopens Apple's clien
 (which reconnects without a login and gives the session a display again), and an
 open viewer closes itself instead of reconnecting forever (row 1491).
 
-0.1.114 is the build that carries these fixes. Its gate: layers 1–3 locally,
-layer 4 not runnable (the agent desktop on this Mac is display-less right now).
+0.1.114 carries these fixes and is published (rows 1493, 1495). Its gate: layers 1–3
+on the runner and locally; layer 4 not runnable (no agent desktop during the round).
+The restart that followed the round also restored the display's saved 1800×1169 mode
+and put the console-user record back on the human account, so a normal main-account
+login is the recovery path for both.
 
 ## One-click native desktop launcher and 0.1.113 (§414)
 
