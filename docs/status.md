@@ -4,7 +4,7 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/v3-plan.md`](v3-plan.md); detailed historical evidence remains in
 [`docs/validation.md`](validation.md).
 
-Last updated: 2026-12-06 on `master`. Current public release: **0.1.115**.
+Last updated: 2026-12-06 on `master`. Current public release: **0.1.116**.
 
 ## The agent sign-in rewrites the physical panel's mode (§417)
 
@@ -23,6 +23,12 @@ puts it back in `.connected`, `fail`, `failRepair` and `stop`
 (`MainDisplayModeSnapshot`, `DisplayModeGuardTests`). Recovering a machine that is
 already degraded still needs one logout or restart, because only a fresh
 WindowServer enumeration rebuilds the list.
+
+0.1.116 adds the second half measured at 00:42: after the Screen Sharing window
+closes, the session can keep a display entry that delivers no frames at all
+(`desktop ready`, no gap, 1512×982) while WindowServer logs `display = NULL` — a
+zombie display. A viewer that never receives a frame now stops after four silent
+connections instead of reconnecting every five seconds (§418).
 
 ## A closed Screen Sharing window leaves no display, and the record cannot be written (§416)
 
