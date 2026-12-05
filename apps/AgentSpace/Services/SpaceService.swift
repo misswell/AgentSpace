@@ -18,6 +18,11 @@ struct SpaceSnapshot: Identifiable, Equatable {
     var sessionVerdict: String?
     var desktopReady: Bool?
     var desktopLocked = false
+    /// The worker's own reasons the desktop is not drivable (`locked`, `dock`,
+    /// `display`, …). `display` is the one the viewer acts on: a session with no
+    /// display has nothing to show and nothing to capture (§416).
+    var desktopGaps: [String] = []
+    var hasDisplay: Bool { !desktopGaps.contains("display") }
     var acceptsInput: Bool = false
     var screenRecording: Bool = false
     var accessibility: Bool = false
@@ -256,7 +261,8 @@ final class SpaceService {
             snapshot.backend = result["backend"]?.stringValue.flatMap(WorkerMode.init(rawValue:))
             snapshot.sessionVerdict = result["session"]?["verdict"]?.stringValue
             snapshot.desktopReady = result["desktop"]?["ready"]?.boolValue
-            snapshot.desktopLocked = result["desktop"]?["missing"]?.arrayValue?.contains(.string("locked")) ?? false
+            snapshot.desktopGaps = result["desktop"]?["missing"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            snapshot.desktopLocked = snapshot.desktopGaps.contains("locked")
             snapshot.acceptsInput = result["acceptsInput"]?.boolValue ?? false
             snapshot.screenRecording = result["screenRecording"]?.boolValue ?? false
             snapshot.accessibility = result["accessibility"]?.boolValue ?? false

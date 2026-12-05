@@ -176,6 +176,7 @@ final class AppModel: ObservableObject {
     private let consoleUserReader = ConsoleUserRecord.Reader()
     private var consoleUserRecordAsked: Date?
     private var consoleUserRecordRefusalShown = false
+    private var consoleUserRecordUnsupported = false
     private static let consoleUserRecordRetryInterval: TimeInterval = 60
     @Published private(set) var finishingSetup: UUID?
     @Published private(set) var openingSystemSettings: UUID?
@@ -861,7 +862,9 @@ final class AppModel: ObservableObject {
 
     /// Only called after the helper has verified the target's existing GUI domain.
     enum AccountLoginPreparation {
-        case waiting(AccountLogin.Wait), connected, failed(String)
+        /// The session is up but has no display to show: the virtual display
+        /// Apple's Screen Sharing window owned went away with the window.
+        case waiting(AccountLogin.Wait), noDisplay, connected, failed(String)
     }
 
     func prepareAccountAfterLogin(_ account: AgentAccount, mayStart: Bool) async -> AccountLoginPreparation {
@@ -887,6 +890,10 @@ final class AppModel: ObservableObject {
             snapshots[index] = snapshot
         }
         if snapshot.backend == .headless { return .waiting(.noSession) }
+        // A session whose display has gone cannot be shown or captured. Only a
+        // fresh Screen Sharing connection gives it one again, so this is told
+        // apart from "still coming up" rather than retried as a wait (§416).
+        if snapshot.workerOnline, !snapshot.hasDisplay { return .noDisplay }
         if snapshot.workerOnline, let verdict = snapshot.sessionVerdict, verdict != "usable" {
             return .failed(NSLocalizedString("The agent desktop is not yet available in the background. Finish signing in as the agent, then try again. The main desktop will not be used.", comment: ""))
         }
@@ -1177,6 +1184,8 @@ final class AppModel: ObservableObject {
             consoleUserRecordRefusalShown = false
             return
         }
+        // macOS 27 write-protects the record: a refusal is final, not a retry.
+        guard !consoleUserRecordUnsupported else { return }
         // One question a minute at most: a helper that keeps refusing is not
         // asked again on every tick.
         if let asked = consoleUserRecordAsked, Date().timeIntervalSince(asked) < Self.consoleUserRecordRetryInterval { return }
@@ -1186,6 +1195,16 @@ final class AppModel: ObservableObject {
             ConsoleUserRecordKeeper.restore(mainUser: mainUser)
         }.value
         guard !Task.isCancelled else { return }
+        if case .forbidden = outcome {
+            consoleUserRecordUnsupported = true
+            guard !consoleUserRecordRefusalShown, lastError == nil else { return }
+            consoleUserRecordRefusalShown = true
+            lastError = PresentedError(
+                code: "CONSOLE_USER_RECORD",
+                message: NSLocalizedString("macOS keeps its record of the console user on the agent account after an agent signs in, and does not allow other software to change it. Software that relies on that record, OpenVPN Connect among others, may refuse to connect here until this account signs in at the console again or the Mac restarts.", comment: ""),
+                fix: NSLocalizedString("OpenVPN Connect refuses while this record names another account. Sign this account in at the console (or restart) before connecting the VPN.", comment: ""))
+            return
+        }
         // Once per episode, however many times the helper is asked again.
         if case .refused(let detail) = outcome, !consoleUserRecordRefusalShown, lastError == nil {
             consoleUserRecordRefusalShown = true

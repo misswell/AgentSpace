@@ -9,7 +9,9 @@ private let loginLog = Logger(subsystem: BundleIdentifiers.logSubsystem, categor
 @MainActor
 final class AccountLoginController: ObservableObject {
     enum Resolution: Equatable {
-        case connected, needsLogin, locked, repair(String), failed(String), cancelled
+        /// The session exists but has no display: the virtual display belonged to
+        /// the Screen Sharing window and left with it (§416).
+        case connected, needsLogin, locked, noDisplay, repair(String), failed(String), cancelled
 
         var message: String {
             switch self {
@@ -17,6 +19,8 @@ final class AccountLoginController: ObservableObject {
                 return NSLocalizedString("This account has no desktop session. Start Agent can run commands without signing in. A desktop requires an existing macOS login. A new login can interrupt VPNs and other apps.", comment: "")
             case .locked:
                 return NSLocalizedString("This desktop is locked. Unlock the agent account in macOS, then check again. Background commands do not require an unlocked desktop.", comment: "")
+            case .noDisplay:
+                return NSLocalizedString("This account's desktop has no display right now, so there is nothing to show. Open Desktop again: Apple's Screen Sharing window reconnects without a new login and gives the desktop one.", comment: "")
             case .repair(let message), .failed(let message): return message
             case .connected, .cancelled: return ""
             }
@@ -26,6 +30,7 @@ final class AccountLoginController: ObservableObject {
             switch self {
             case .needsLogin: return AgentSessionPhase.needsLogin.rawValue
             case .locked: return AgentSessionPhase.desktopLocked.rawValue
+            case .noDisplay: return "NO_DISPLAY"
             case .repair: return "HELPER_UNAVAILABLE"
             case .failed: return "SESSION_NOT_READY"
             case .connected: return AgentSessionPhase.workerReady.rawValue
@@ -147,6 +152,7 @@ final class AccountLoginController: ObservableObject {
             switch outcome {
             case .waiting(.noSession): return .needsLogin
             case .waiting(.desktopLocked): return .locked
+            case .noDisplay: return .noDisplay
             case .waiting: await retry()
             case .connected: return refusal(await inspect()) ?? .connected
             case .failed(let message): return refusal(await inspect()) ?? .failed(message)
@@ -313,6 +319,15 @@ final class AccountLoginController: ObservableObject {
                         case .waiting(let reason):
                             self.screenSharingPhase = .waiting(reason)
                             self.note(reason)
+                            guard !self.stalled() else {
+                                self.fail(NSLocalizedString("Sign-in timed out. Close the temporary Screen Sharing window and try again.", comment: ""))
+                                return
+                            }
+                        case .noDisplay:
+                            // The system window is open but the session it
+                            // opened has no display yet; keep waiting, bounded,
+                            // exactly like a desktop that is still starting.
+                            self.note(.desktopNotReady)
                             guard !self.stalled() else {
                                 self.fail(NSLocalizedString("Sign-in timed out. Close the temporary Screen Sharing window and try again.", comment: ""))
                                 return

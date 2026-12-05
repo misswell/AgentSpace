@@ -157,6 +157,24 @@ final class SignInSafetyWiringTests: XCTestCase {
                        "`.waiting(nil)` is not a state the panel can draw")
     }
 
+    /// §416: the session that survives a closed Screen Sharing window has no
+    /// display. Opening a viewer on it is what flickered; Open Desktop must
+    /// reopen the system client instead, and an open viewer must close itself.
+    func testADisplayLessDesktopReopensTheSystemClientInsteadOfAnEmptyViewer() throws {
+        let viewer = try source("apps/AgentSpace/Views/DesktopViewerWindowController.swift")
+        XCTAssertTrue(viewer.contains("result == .needsLogin || result == .locked || result == .noDisplay"),
+                      "a display-less session takes the same one-click path as a missing one")
+        let controller = try source("apps/AgentSpace/Services/AccountLoginController.swift")
+        XCTAssertTrue(controller.contains("case .noDisplay: return .noDisplay"))
+        XCTAssertTrue(controller.contains("case .noDisplay: return \"NO_DISPLAY\""))
+        let view = try source("apps/AgentSpace/Views/DesktopViewerView.swift")
+        let close = try XCTUnwrap(view.range(of: "!snapshot.hasDisplay"))
+        let shut = try XCTUnwrap(view.range(of: "DesktopViewerWindowManager.shared.close(for: id)"))
+        XCTAssertLessThan(close.lowerBound, shut.lowerBound, "the viewer closes because of the display, not beside it")
+        XCTAssertTrue(view.contains("snapshot.workerOnline, snapshot.sessionVerdict == \"usable\", !snapshot.hasDisplay"),
+                      "only a live session with no display closes the viewer; a sleeping one has its own state")
+    }
+
     /// §414: a system window closed before the account signs in must not
     /// deaden the next Open Desktop click. The retained controller used to be
     /// a reason to do nothing by itself, for as long as its wait lasted.

@@ -62,6 +62,25 @@ final class ConsoleUserRecordWiringTests: XCTestCase {
             in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
+    /// §416: macOS 27 answers `kSCStatusAccessError` (1003) to every write of
+    /// this key. The helper reports the status, and the app stops asking instead
+    /// of retrying once a minute for the life of the process.
+    func testARefusedWriteIsReportedAsSuchAndStopsTheRetryLoop() throws {
+        let service = try source("native/AgentSpacePrivilegedHelper/Sources/AgentSpacePrivilegedHelper/HelperService.swift")
+        XCTAssertTrue(service.contains("scError: Int(status)"))
+        XCTAssertTrue(service.contains("return answer(restored: false, previousUID: correction.recordedUID, scError: Int(status),"),
+                      "the refusal is an answer that carries the status, not a transport error")
+        let keeper = try source("apps/AgentSpace/Services/ConsoleUserRecordKeeper.swift")
+        XCTAssertTrue(keeper.contains("if case .int(let status)? = fields[\"scError\"], status == 1003 {"),
+                      "1003 is SystemConfiguration's kSCStatusAccessError")
+        XCTAssertTrue(keeper.contains("case forbidden(String)"))
+        let model = try source("apps/AgentSpace/Models/AppModel.swift")
+        let ask = try XCTUnwrap(model.range(of: "guard !consoleUserRecordUnsupported else { return }"))
+        let call = try XCTUnwrap(model.range(of: "ConsoleUserRecordKeeper.restore(mainUser: mainUser)"))
+        XCTAssertLessThan(ask.lowerBound, call.lowerBound, "a final refusal is not asked again")
+        XCTAssertTrue(model.contains("if case .forbidden = outcome {\n            consoleUserRecordUnsupported = true"))
+    }
+
     /// The record is read off the main actor on every status tick, and the
     /// helper is asked right after a login finishes rather than at the next
     /// tick. A refusal is reported; a missing helper is left to the helper
@@ -83,7 +102,8 @@ final class ConsoleUserRecordWiringTests: XCTestCase {
         let reconcile = try body(of: model, from: "private func reconcileConsoleUserRecord(", to: "func runStatusPolling() async {")
         XCTAssertTrue(reconcile.contains("ConsoleUserRecordKeeper.restore(mainUser: mainUser)"))
         let refused = try XCTUnwrap(reconcile.range(of: "if case .refused(let detail) = outcome, !consoleUserRecordRefusalShown, lastError == nil {"))
-        let shown = try XCTUnwrap(reconcile.range(of: "consoleUserRecordRefusalShown = true"))
+        let shown = try XCTUnwrap(reconcile.range(of: "consoleUserRecordRefusalShown = true",
+                                                  range: refused.upperBound..<reconcile.endIndex))
         XCTAssertLessThan(refused.upperBound, shown.lowerBound, "a refusal is said once per episode, not once per retry")
         let consistent = try XCTUnwrap(reconcile.range(of: "guard correction != nil else {"))
         XCTAssertTrue(consistent.lowerBound < refused.lowerBound

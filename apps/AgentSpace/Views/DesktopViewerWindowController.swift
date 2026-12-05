@@ -27,7 +27,7 @@ final class DesktopViewerWindowManager {
         Task {
             let result = await openChecked(for: space, model: model)
             guard result != .connected, result != .cancelled else { return }
-            if result == .needsLogin || result == .locked {
+            if result == .needsLogin || result == .locked || result == .noDisplay {
                 startScreenSharingIfNeeded(for: space, model: model)
                 return
             }

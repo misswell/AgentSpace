@@ -182,6 +182,21 @@ struct DesktopViewerView: View {
             while !Task.isCancelled {
                 if let id = spaceID ?? model.selected?.space.id {
                     await model.refreshViewerStatus(for: id)
+                    // §416: a High Performance Screen Sharing window owns the
+                    // agent's virtual display. Closing that window leaves the
+                    // session alive with no display, so this viewer has nothing
+                    // to show and its frame client would reconnect forever —
+                    // the flicker the owner saw. Say so once and close; Open
+                    // Desktop brings the display back without a new login.
+                    if let snapshot = model.snapshots.first(where: { $0.id == id }),
+                       snapshot.workerOnline, snapshot.sessionVerdict == "usable", !snapshot.hasDisplay {
+                        model.lastError = AppModel.PresentedError(
+                            code: "NO_DISPLAY",
+                            message: NSLocalizedString("The agent desktop's display went away with Apple's Screen Sharing window, so there is nothing to show. Open Desktop again to bring it back without signing in again.", comment: ""),
+                            spaceName: snapshot.space.name)
+                        DesktopViewerWindowManager.shared.close(for: id)
+                        return
+                    }
                 }
                 try? await Task.sleep(for: .seconds(3))
             }

@@ -21,6 +21,9 @@ struct ConsoleUserRecordKeeper {
         case restored(from: uid_t?)
         /// The record and the console already agree.
         case consistent
+        /// macOS refuses to let anyone but its own components write the record
+        /// (`kSCStatusAccessError`). Asking again cannot change that.
+        case forbidden(String)
         /// The helper answered and did not write. The record still differs.
         case refused(String)
         /// Nobody to ask: no helper, one that cannot be reached, or one from an
@@ -68,6 +71,11 @@ struct ConsoleUserRecordKeeper {
         }
         var previous: uid_t?
         if case .int(let uid)? = fields["previousUID"], uid >= 0 { previous = uid_t(uid) }
+        // SystemConfiguration's kSCStatusAccessError. The console-user key is
+        // write-protected on macOS 27, so this is the answer every attempt gets.
+        if case .int(let status)? = fields["scError"], status == 1003 {
+            return .forbidden("macOS does not let other software write the console-user record (SCError \(status))")
+        }
         if restored {
             consoleUserLog.log("the console-user record named another account; it names this one again")
             return .restored(from: previous)

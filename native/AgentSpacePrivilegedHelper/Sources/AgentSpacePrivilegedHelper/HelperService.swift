@@ -893,12 +893,13 @@ final class HelperService: NSObject, HelperXPCProtocol {
             return HelperResponse(id: request.id, error: AgentSpaceError(
                 code: .helperRejected, message: "the console-user record could not be read (SCError \(SCError()))"))
         }
-        func answer(restored: Bool, previousUID: uid_t?, detail: String) -> HelperResponse {
+        func answer(restored: Bool, previousUID: uid_t?, scError: Int? = nil, detail: String) -> HelperResponse {
             HelperResponse(id: request.id, result: .obj([
                 "mainUser": .string(mainUser),
                 "restored": .bool(restored),
                 "recordedUID": recordedUID().map { .int(Int($0)) } ?? .null,
                 "previousUID": previousUID.map { .int(Int($0)) } ?? .null,
+                "scError": scError.map { .int($0) } ?? .null,
                 "detail": .string(detail),
             ]))
         }
@@ -909,10 +910,13 @@ final class HelperService: NSObject, HelperXPCProtocol {
                           detail: "the record names uid \(recorded) and the console session belongs to \(onConsole); nothing to correct")
         }
         guard SCDynamicStoreSetValue(store, key, ConsoleUserRecord.applying(correction, to: record) as CFDictionary) else {
+            // A refusal is an answer, not a broken request: macOS 27 answers
+            // kSCStatusAccessError here because this key is write-protected, and
+            // the caller has to be able to tell that from a transient failure.
             let status = SCError()
             log.error("restoreConsoleUserRecord for \(mainUser): configd refused the write (SCError \(status))")
-            return HelperResponse(id: request.id, error: AgentSpaceError(
-                code: .helperRejected, message: "configd refused to update the console-user record (SCError \(status))"))
+            return answer(restored: false, previousUID: correction.recordedUID, scError: Int(status),
+                          detail: "configd refused to update the console-user record (SCError \(status))")
         }
         let restored = recordedUID() == requesterUID
         log.info("restoreConsoleUserRecord for \(mainUser) (uid \(requesterUID)): the record named uid "
