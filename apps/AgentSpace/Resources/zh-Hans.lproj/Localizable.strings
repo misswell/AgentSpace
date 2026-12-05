@@ -696,6 +696,7 @@
 "Open macOS Sign-In" = "打开 macOS 登录窗口";
 "In the system window, enter %@ and that account's password." = "在系统窗口中输入 %@ 和该账号的密码。";
 "If asked, choose Log In to your own desktop. Choose Standard screen sharing. Finish any first-login setup in that window." = "若系统询问，请选择登录自己的桌面，并选择标准屏幕共享。在该窗口中完成首次登录设置。";
+"If macOS asks, choose Log In to your own desktop. Keep High Performance and one virtual display selected. Finish any first-login setup in that window." = "若 macOS 询问，请选择登录自己的桌面，并保持“高性能”和一块虚拟显示器。在该窗口中完成首次登录设置。";
 "AgentSpace will detect the desktop and start the worker automatically." = "AgentSpace 会检测桌面会话并自动启动 Worker。";
 "This account is no longer an attached standard user. Refresh the account list." = "此账号已不是连接的标准用户，请刷新账号列表。";
 "The macOS Screen Sharing app could not be found." = "未找到 macOS 屏幕共享应用。";
@@ -878,13 +879,13 @@
 "Starts this account's Worker in its existing Aqua session, or in the headless backend when no desktop session exists." = "在现有 Aqua 会话中启动该账号的 Worker；没有桌面会话时则使用无界面后端。";
 "Stops this account's headless Worker and reuses its existing Aqua desktop without another login." = "停止该账号的无界面 Worker，并直接复用现有 Aqua 桌面，无需再次登录。";
 
-"Use an existing agent desktop, or sign in using macOS first." = "使用已有的 Agent 桌面，或先通过 macOS 登录。";
-"Screen Sharing can change the host reported console user and affect system services." = "屏幕共享登录可能改变主机报告的控制台用户，并影响系统服务。";
+"Open %@ from your main account without Fast User Switching." = "从主账户直接打开 %@，不用快速用户切换。";
+"AgentSpace uses a high-performance virtual display. macOS still owns login and password entry." = "AgentSpace 使用高性能虚拟显示器；登录和密码输入仍由 macOS 负责。";
 "Preparing the agent desktop…" = "正在准备 Agent 桌面…";
 "Sign in to the agent account using macOS, switch back to your main account, then try again." = "请通过 macOS 登录 Agent 账号，切换回主账号后重试。";
 "The agent desktop is not ready yet. Sign in using macOS, switch back to your main account, then try again." = "Agent 桌面尚未就绪。请通过 macOS 登录，切换回主账号后重试。";
 "The existing agent desktop is ready." = "已有的 Agent 桌面已就绪。";
-"Open with Screen Sharing" = "通过屏幕共享打开";
+"Open Agent Desktop" = "打开 Agent 桌面";
 "Use Existing Desktop" = "连接已登录的桌面";
 "Connect to this desktop" = "连接此桌面";
 "Open the agent desktop to see the permission panes above." = "打开 Agent 桌面以查看上面的权限设置。";

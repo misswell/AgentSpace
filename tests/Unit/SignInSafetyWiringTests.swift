@@ -27,25 +27,37 @@ final class SignInSafetyWiringTests: XCTestCase {
         }
     }
 
-    // §413. A check followed by vnc:// still allows a login if the existing
-    // session vanishes while Apple's client waits for credentials.
-    func testNoDesktopEntryCanHandOffToANewLogin() throws {
-        for dir in ["apps/AgentSpace", "native/AgentSpaceCLI/Sources"] {
-            let urls = try XCTUnwrap(FileManager.default.enumerator(
-                at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil))
-            for case let file as URL in urls where file.pathExtension == "swift" {
-                let text = try String(contentsOf: file, encoding: .utf8)
-                for literal in ["ScreenSharingRelay(", "AccountLogin.url(", "com.apple.ScreenSharing", "vnc://", "startScreenSharing("] {
-                    XCTAssertFalse(text.contains(literal), "Login handoff \(literal) in \(file.lastPathComponent)")
-                }
-            }
-        }
+    /// The restored sign-in path is explicit and one-purpose: Apple's client
+    /// authenticates through a loopback relay, while every destination is
+    /// constrained by the typed URL builder and every success still requires a
+    /// fresh target-UID session probe.
+    func testExplicitScreenSharingSignInUsesOnlyTheLoopbackVirtualDisplayPath() throws {
+        let controller = try source("apps/AgentSpace/Services/AccountLoginController.swift")
+        XCTAssertTrue(controller.contains("ScreenSharingRelay()"))
+        XCTAssertTrue(controller.contains("AccountLogin.url(username: account.username, port: port, virtualDisplay: true)"))
+        XCTAssertTrue(controller.contains("NSWorkspace.shared.open([url]"))
+        XCTAssertTrue(controller.contains("AccountLogin.permits"))
+        XCTAssertFalse(controller.contains("vnc://"))
+        XCTAssertFalse(controller.contains("NSWorkspace.shared.open(URL(fileURLWithPath:"))
         let panel = try source("apps/AgentSpace/Views/AgentSignInPanel.swift")
         XCTAssertTrue(panel.contains("connectExistingAgentDesktop"))
-        XCTAssertFalse(panel.contains("openAgentSystemSignIn"))
+        XCTAssertTrue(panel.contains("openAgentSystemSignIn"))
+        XCTAssertTrue(panel.contains("controller.startScreenSharing()"))
         let viewer = try source("apps/AgentSpace/Views/DesktopViewerWindowController.swift")
         XCTAssertTrue(viewer.contains("AccountLoginController.resolve"))
         XCTAssertTrue(viewer.contains("case .connected:"))
+    }
+
+    /// Open Desktop is the primary one-click action. A missing Aqua session
+    /// must hand that same click to Apple's explicit login instead of stopping
+    /// at a NEEDS_LOGIN alert and making the person find a second control.
+    func testOpenDesktopStartsTheExplicitLoginWhenNoSessionExists() throws {
+        let viewer = try source("apps/AgentSpace/Views/DesktopViewerWindowController.swift")
+        XCTAssertTrue(viewer.contains("if result == .needsLogin || result == .locked"))
+        XCTAssertTrue(viewer.contains("startScreenSharingIfNeeded(for: space, model: model)"))
+        XCTAssertTrue(viewer.contains("controller.startScreenSharing("))
+        XCTAssertTrue(viewer.contains("self.showVerifiedDesktop(for: space, model: model)"))
+        XCTAssertTrue(viewer.contains("model.lastError = AppModel.PresentedError("))
     }
 
     /// §411: the helper is named as stale before it is asked anything. On

@@ -79,8 +79,8 @@ final class SignInDoorWiringTests: XCTestCase {
         let sheet = flat(try source("apps/AgentSpace/Views/AccountLoginView.swift"))
         XCTAssertTrue(sheet.contains("AgentSignInPanel(account:account,model:model)"))
         let panel = flat(try source("apps/AgentSpace/Views/AgentSignInPanel.swift"))
-        XCTAssertTrue(panel.contains(".onDisappear{controller.stop()}"))
+        XCTAssertTrue(panel.contains(".onDisappear{controller.stop(preserveConnection:true)}"))
         XCTAssertTrue(panel.contains("controller.start()"))
-        XCTAssertFalse(panel.contains("startScreenSharing"))
+        XCTAssertTrue(panel.contains("controller.startScreenSharing()"))
     }
 }

@@ -68,13 +68,22 @@ public enum AccountLogin {
         }
     }
 
-    public static func url(username: String, port: UInt16) -> URL? {
+    /// A request for Apple's own Screen Sharing client. The optional virtual
+    /// display asks macOS to attach a separate framebuffer instead of selecting
+    /// the physical console whenever the server supports it.
+    public static func url(username: String, port: UInt16, virtualDisplay: Bool = false) -> URL? {
         guard port != 0, port != 5900, !username.isEmpty else { return nil }
         var components = URLComponents()
         components.scheme = "vnc"
         components.user = username
         components.host = "127.0.0.1"
         components.port = Int(port)
+        if virtualDisplay {
+            components.queryItems = [
+                URLQueryItem(name: "quality", value: "high"),
+                URLQueryItem(name: "numVirtualDisplays", value: "1"),
+            ]
+        }
         return components.url
     }
 

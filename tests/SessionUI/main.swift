@@ -707,7 +707,7 @@ if let guideButton = findInView("openAgentPermissionGuide") {
         let existing = AXUI.wait(10) { findInView("connectExistingAgentDesktop") }
         reports.check("the sign-in panel offers an existing desktop", "found",
                       existing == nil ? "missing" : "found")
-        reports.check("the panel cannot initiate a second login", "missing",
+        reports.check("the panel offers the explicit virtual-display sign-in", "found",
                       findInView("openAgentSystemSignIn") == nil ? "missing" : "found")
     } else {
         reports.note("  \(windowDiagnostics(pid))")

@@ -4,8 +4,38 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/v3-plan.md`](v3-plan.md); detailed historical evidence remains in
 [`docs/validation.md`](validation.md).
 
-Last updated: 2026-12-05 on `master`. Current public release: **0.1.112**
-(0.1.111 was not published).
+Last updated: 2026-12-05 on `master`. Current public release: **0.1.112**.
+The next candidate is **0.1.113** and is not published until the connected-VPN
+real-machine gate passes.
+
+## One-click native desktop launcher and 0.1.113 (§414)
+
+The owner rejected 0.1.112's `NEEDS_LOGIN` stop and repeated the product goal:
+from the main account, one click must start or reopen the standard AgentUse
+Aqua desktop without manually switching users. 0.1.113 restores the explicit
+Apple Screen Sharing path and asks for High Performance with one virtual
+display. The system client still owns password entry and login selection.
+
+`Open Desktop` now carries the whole path. A missing or locked session hands
+the same click to `AccountLoginController`, which starts the loopback relay,
+opens the system client, waits for a fresh helper verdict naming the target
+UID, prepares the Worker, and only then opens the Desktop Viewer. The existing
+account panel, Use Existing Desktop path, headless Worker, CLI and MCP remain.
+
+The URL builder admits only a loopback TCP relay and the High Performance
+virtual-display options. AgentSpace starts no external listener, stores no
+password, terminates no Screen Sharing process, and never substitutes the main
+GUI session. The full Swift suite currently passes 1080 tests with 7 skipped
+and no failures.
+
+Apple's log from the partial real-machine run records the existing
+off-console AgentUse session being attached with
+`wantConsole=0 createLoginWindow=0` and then
+`set virtual display count to 1`. That evidence does not yet cover a fresh
+login with the main account's VPN connected. At the time of the run both
+desktops were locked, both OpenVPN profiles were disconnected, and OpenVPN
+reported its extension terminated mid-session. 0.1.113 therefore cannot claim
+VPN continuity until the connected-VPN acceptance run is completed.
 
 ## Existing-desktop safety and 0.1.112 (§413)
 

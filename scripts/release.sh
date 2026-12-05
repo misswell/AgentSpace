@@ -61,7 +61,7 @@ LAYER4_HANDLES=(
   agentSignInDoorCard
   agentViewerSignInDoor
   openAgentPermissionGuide
-  existingDesktopOnlyPanel
+  openAgentSystemSignIn
   startNativeAgentButton
   connectExistingAgentDesktop
   permissionGuideSignIn

@@ -127,18 +127,29 @@ final class AccountLoginTests: XCTestCase {
         XCTAssertFalse(AccountLogin.permits(account, candidates: []))
     }
 
-    func testLoginURLCarriesOnlyUsernameAndLoopbackPort() throws {
-        let url = try XCTUnwrap(AccountLogin.url(username: "agent @name", port: 5911))
+    func testVirtualDesktopURLCarriesOnlyUsernameLoopbackPortAndDisplayOptions() throws {
+        let url = try XCTUnwrap(AccountLogin.url(
+            username: "agent @name", port: 5911, virtualDisplay: true))
         let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
         XCTAssertEqual(components.scheme, "vnc")
         XCTAssertEqual(components.host, "127.0.0.1")
         XCTAssertEqual(components.port, 5911)
         XCTAssertEqual(components.user, "agent @name")
         XCTAssertNil(components.password)
-        XCTAssertNil(components.query)
+        XCTAssertEqual(components.queryItems, [
+            URLQueryItem(name: "quality", value: "high"),
+            URLQueryItem(name: "numVirtualDisplays", value: "1"),
+        ])
         XCTAssertNil(AccountLogin.url(username: "agent", port: 5900))
         XCTAssertNil(AccountLogin.url(username: "agent", port: 0))
         XCTAssertNil(AccountLogin.url(username: "", port: 5911))
+    }
+
+    func testPlainLoginURLStaysQueryFree() throws {
+        let url = try XCTUnwrap(AccountLogin.url(username: "agent", port: 5911))
+        let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.host, "127.0.0.1")
+        XCTAssertNil(components.query)
     }
 
     func testOnlyTheTargetAccountsProvenGraphicalSessionCompletesLogin() {

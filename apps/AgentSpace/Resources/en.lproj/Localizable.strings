@@ -700,6 +700,7 @@
 "Open macOS Sign-In" = "Open macOS Sign-In";
 "In the system window, enter %@ and that account's password." = "In the system window, enter %@ and that account's password.";
 "If asked, choose Log In to your own desktop. Choose Standard screen sharing. Finish any first-login setup in that window." = "If asked, choose Log In to your own desktop. Choose Standard screen sharing. Finish any first-login setup in that window.";
+"If macOS asks, choose Log In to your own desktop. Keep High Performance and one virtual display selected. Finish any first-login setup in that window." = "If macOS asks, choose Log In to your own desktop. Keep High Performance and one virtual display selected. Finish any first-login setup in that window.";
 "AgentSpace will detect the desktop and start the worker automatically." = "AgentSpace will detect the desktop and start the worker automatically.";
 "This account is no longer an attached standard user. Refresh the account list." = "This account is no longer an attached standard user. Refresh the account list.";
 "The macOS Screen Sharing app could not be found." = "The macOS Screen Sharing app could not be found.";
@@ -882,13 +883,13 @@
 "Starts this account's Worker in its existing Aqua session, or in the headless backend when no desktop session exists." = "Starts this account's Worker in its existing Aqua session, or in the headless backend when no desktop session exists.";
 "Stops this account's headless Worker and reuses its existing Aqua desktop without another login." = "Stops this account's headless Worker and reuses its existing Aqua desktop without another login.";
 
-"Use an existing agent desktop, or sign in using macOS first." = "Use an existing agent desktop, or sign in using macOS first.";
-"Screen Sharing can change the host reported console user and affect system services." = "Screen Sharing can change the host reported console user and affect system services.";
+"Open %@ from your main account without Fast User Switching." = "Open %@ from your main account without Fast User Switching.";
+"AgentSpace uses a high-performance virtual display. macOS still owns login and password entry." = "AgentSpace uses a high-performance virtual display. macOS still owns login and password entry.";
 "Preparing the agent desktop…" = "Preparing the agent desktop…";
 "Sign in to the agent account using macOS, switch back to your main account, then try again." = "Sign in to the agent account using macOS, switch back to your main account, then try again.";
 "The agent desktop is not ready yet. Sign in using macOS, switch back to your main account, then try again." = "The agent desktop is not ready yet. Sign in using macOS, switch back to your main account, then try again.";
 "The existing agent desktop is ready." = "The existing agent desktop is ready.";
-"Open with Screen Sharing" = "Open with Screen Sharing";
+"Open Agent Desktop" = "Open Agent Desktop";
 "Use Existing Desktop" = "Use Existing Desktop";
 "Connect to this desktop" = "Connect to this desktop";
 "Open the agent desktop to see the permission panes above." = "Open the agent desktop to see the permission panes above.";
