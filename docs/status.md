@@ -28,6 +28,13 @@ password, terminates no Screen Sharing process, and never substitutes the main
 GUI session. The full Swift suite currently passes 1080 tests with 7 skipped
 and no failures.
 
+Build 643 from commit `45670e3` is Developer ID signed, notarized, stapled and
+Gatekeeper-clean. Apple accepted app ZIP `0a695009-5ecc-4b30-94e5-0d0b18eb9caa`
+and DMG `05d6b6a1-68c7-4f5d-be72-488ff1caefe8`. The candidate is
+`dist/AgentSpace-0.1.113.dmg`, 28,911,017 bytes, SHA-256
+`723dd01ad1719a29d37bacaf657d0e7016b34f8411154b28c8cc4ebfc5d6fd55`,
+App CDHash `88a78f8e52a3b24c440127d2f0a0236de0fba661`.
+
 Apple's log from the partial real-machine run records the existing
 off-console AgentUse session being attached with
 `wantConsole=0 createLoginWindow=0` and then
@@ -36,6 +43,10 @@ login with the main account's VPN connected. At the time of the run both
 desktops were locked, both OpenVPN profiles were disconnected, and OpenVPN
 reported its extension terminated mid-session. 0.1.113 therefore cannot claim
 VPN continuity until the connected-VPN acceptance run is completed.
+The command UI gate currently refuses with exit 3 because the main session's
+screen is locked. That is not a build failure and the gate did not verify the
+UI. The system-domain script also refuses before changing anything because no
+VPN profile is connected.
 
 ## Existing-desktop safety and 0.1.112 (§413)
 
