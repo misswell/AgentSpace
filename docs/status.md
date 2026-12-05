@@ -4,7 +4,7 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/v3-plan.md`](v3-plan.md); detailed historical evidence remains in
 [`docs/validation.md`](validation.md).
 
-Last updated: 2026-12-05 on `master`. Current release candidate: **0.1.112**
+Last updated: 2026-12-05 on `master`. Current public release: **0.1.112**
 (0.1.111 was not published).
 
 ## Existing-desktop safety and 0.1.112 (§413)
@@ -27,15 +27,23 @@ controls only the exact AgentSpace launchd job, reuses an already healthy
 headless PID, waits for that job to exit before an Aqua switch, and continues to
 avoid `launchctl bootout system`.
 
-A signed and notarized 0.1.112 candidate exists in `dist/` (build 640). Its full
-four-layer local gate passed: 1078 Swift tests with 7 skipped and no failures,
-19 updater checks, 31 MCP tests with 30 passed and one skipped, the live MCP
-smoke, and 16 UI checks with no failures. The installed build reused AgentUse's
-existing desktop without a `doLogin`, console-user change, VPN-state change,
-default-route change, interface-address change or System Extension change.
-Connected-VPN live reuse and the earlier system-domain reboot gate remain
-separate checks because both OpenVPN profiles were disconnected and macOS
-currently reports a stale aggregate ConsoleUser.
+Published 0.1.112 (build 641): [GitHub Release](https://github.com/misswell/AgentSpace/releases/tag/v0.1.112),
+[source](https://github.com/misswell/AgentSpace/commit/7cb68bdd73a198167085cfbd19d109191373b07e),
+[Actions](https://github.com/misswell/AgentSpace/actions/runs/47453248927).
+The full local four-layer gate passed before publication: 1078 Swift tests with
+7 skipped and no failures, 19 updater checks, 31 MCP tests with 30 passed and
+one skipped, the live MCP smoke, and 16 UI checks with no failures. The runner
+then passed its gate, signing, notarization and publication jobs. The official
+DMG is 29,026,298 bytes with SHA-256
+`b7c3dce1e54530a5dbe3331aed031afe3881a70e1d6d73a13897862c44b29637`;
+`releases/latest` answers v0.1.112, and the official build 641 passed the UI
+gate locally after download.
+
+The installed build reused AgentUse's existing desktop without a `doLogin`,
+console-user change, VPN-state change, default-route change, interface-address
+change or System Extension change. Connected-VPN live reuse and the earlier
+system-domain reboot gate remain separate checks because both OpenVPN profiles
+were disconnected and macOS currently reports a stale aggregate ConsoleUser.
 
 ## Native headless Worker backend (implementation round)
 
