@@ -25,15 +25,17 @@ account panel, Use Existing Desktop path, headless Worker, CLI and MCP remain.
 The URL builder admits only a loopback TCP relay and the High Performance
 virtual-display options. AgentSpace starts no external listener, stores no
 password, terminates no Screen Sharing process, and never substitutes the main
-GUI session. The full Swift suite currently passes 1080 tests with 7 skipped
-and no failures.
+GUI session. The full Swift suite and the other two local layers pass on the final tree
+(validation §415 row 1486).
 
-Build 645 from commit `e2304f0` is Developer ID signed, notarized, stapled and
-Gatekeeper-clean. Apple accepted app ZIP `22b35f50-4014-4225-ac71-681cdf53d158`
-and DMG `7a16516f-02eb-4581-a835-65338b2a79b0`. The candidate is
-`dist/AgentSpace-0.1.113.dmg`, 29,405,111 bytes, SHA-256
-`d56241ab752be543e21555f8c4a3559376874700791757d166bc581c3ecab366`,
-App CDHash `4acd54aa978472b0a229e2df9b9b9676b3010da7`.
+Build **651** from code commit `02e033f` is Developer ID signed, notarized, stapled and
+Gatekeeper-clean. Apple accepted app ZIP `f0bf7ac7-c956-49d8-9e0e-2356421600e0` and DMG
+`aa7ef648-55c7-41d3-9d10-c5d37f62fdbd`. The candidate is `dist/AgentSpace-0.1.113.dmg`,
+29,860,758 bytes, SHA-256
+`ea6c0affeebde2cf7ebdd9b2579cb9deb8fb78321fbc43fac4c999a2dd8435e5`,
+App CDHash `5fc564016cc57ebeba211dc26ed830fe6f8b332a`. It replaces build 645, which
+predated the sign-in panel fix (row 1475), the abandoned-window fix (row 1476) and the
+console-user correction of §415.
 
 The retained controller also learns when the last Screen Sharing connection
 closes and drops that account's launcher state. A later Open Desktop click can
@@ -46,12 +48,46 @@ off-console AgentUse session being attached with
 `set virtual display count to 1`. That evidence does not yet cover a fresh
 login with the main account's VPN connected. At the time of the run both
 desktops were locked, both OpenVPN profiles were disconnected, and OpenVPN
-reported its extension terminated mid-session. 0.1.113 therefore cannot claim
-VPN continuity until the connected-VPN acceptance run is completed.
-The command UI gate currently refuses with exit 3 because the main session's
-screen is locked. That is not a build failure and the gate did not verify the
-UI. The system-domain script also refuses before changing anything because no
+reported its extension terminated mid-session. Row 1485 says what can and cannot be claimed about VPN continuity; the
+acceptance run is still owed. The console UI gate refused with exit 3 while the
+main session's screen was locked and ran once when it was unlocked (row 1488).
+The system-domain script also refuses before changing anything because no
 VPN profile is connected.
+
+## The console-user record is what OpenVPN watches (§415)
+
+The §414 candidate cannot keep a connected VPN, and the reason was read rather
+than guessed. OpenVPN Connect's tunnel extension watches the system-wide
+`State:/Users/ConsoleUser` record (`[FUS] watching console-user changes`,
+`console switched to uid=… — disconnecting VPN`, `owningUid=… != currentConsoleUid=…
+— refusing`), and `-[Login1 doLogin]` in `loginwindow` rewrites that record's
+top-level identity at **every** login — the live log shows it for the Screen
+Sharing login at 10:41:30 on 2026-12-05, with no condition on a virtual display
+or on `wantConsole`. The per-session console flag that row 1467 watched was
+never the thing OpenVPN reads (row 1418 had measured the same flag unchanged
+for the plain request).
+
+0.1.113 therefore also carries a correction. `ConsoleUserRecord` (Core) names a
+correction only when the record says another uid while its own per-session flag
+puts the asking account on the console. `HelperOperation.restoreConsoleUserRecord`
+(the closed list, now 14) checks that the asking process runs as that account
+and writes the rule's dictionary back on the rule's key — the same write
+`SCDynamicStoreSetConsoleInformation` makes for `loginwindow`. The app reads the
+record on every status tick and asks right after a login finishes; a refusal is
+said once, a missing or outdated helper is the helper state's to report.
+
+What this does not do: prevent the disconnect at the instant of a fresh agent
+login while a tunnel is up. That write is `loginwindow`'s and that watcher is
+OpenVPN's. After it the record is put right within one tick, so the tunnel can
+be reconnected and stays usable — which the stale state never allowed without a
+restart. Signing in to the agent desktop *before* connecting the VPN avoids the
+disconnect altogether.
+
+Open on this machine: the helper's write has not been exercised (it needs the
+installed helper, i.e. the owner's administrator approval) and the post-correction
+VPN connection is unmeasured. The console UI gate ran once on build 651 — 15 passed,
+1 failed on the gate's own retired 0.1.112 rule, since corrected — and has not been
+re-run (row 1488). Nothing is pushed and nothing is published.
 
 ## Existing-desktop safety and 0.1.112 (§413)
 
