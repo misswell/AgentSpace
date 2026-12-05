@@ -50,7 +50,13 @@ final class DesktopViewerWindowManager {
     /// entry and session selection. A verified UID/desktop still gates the
     /// viewer; AgentSpace never substitutes the main account's GUI session.
     private func startScreenSharingIfNeeded(for space: AgentAccount, model: AppModel) {
-        guard screenSharingControllers[space.id] == nil else { return }
+        if let retained = screenSharingControllers[space.id] {
+            // A retained attempt with Apple's window still open is the one
+            // already running; this click changes nothing. Without the window
+            // it is a wait nobody can finish, so the client opens again.
+            guard retained.systemClientAbandoned else { return }
+            retained.stop()
+        }
         let controller = AccountLoginController(account: space, model: model)
         screenSharingControllers[space.id] = controller
         controller.startScreenSharing(

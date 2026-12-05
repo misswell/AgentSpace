@@ -53,6 +53,8 @@ final class AccountLoginController: ObservableObject {
     private var relay: ScreenSharingRelay?
     private var watched: AccountLogin.Wait?
     private var sinceChange = Date()
+    private var systemClientOpenedAt: Date?
+    private static let systemClientAttachGrace: TimeInterval = 5
     private var screenSharingConnected: (() -> Void)?
     private var screenSharingFailed: ((String) -> Void)?
     private var screenSharingClosed: (() -> Void)?
@@ -251,6 +253,7 @@ final class AccountLoginController: ObservableObject {
                     self.fail(NSLocalizedString("The macOS sign-in window could not be opened. Try again.", comment: ""))
                     return
                 }
+                self.systemClientOpenedAt = Date()
                 // Only a missing session is a wait. With a session already there
                 // the phase stays `.starting` until the first probe says what is.
                 self.note(initialSession == .noSession ? .noSession : nil)
@@ -356,6 +359,19 @@ final class AccountLoginController: ObservableObject {
             relay?.stop()
         }
         relay = nil
+    }
+
+    /// True while this attempt is waiting for a person who no longer has the
+    /// system window to answer in. A retained controller used to answer the
+    /// next Open Desktop click with nothing until its loop gave up — ten
+    /// minutes of `.noSession`, and never for a locked desktop — whenever the
+    /// window was closed before the account signed in (§414).
+    var systemClientAbandoned: Bool {
+        guard wait != nil, let relay, let opened = systemClientOpenedAt else { return false }
+        // The client needs a moment to launch and attach. A click inside it
+        // repeats the one that just opened the window.
+        guard Date().timeIntervalSince(opened) > Self.systemClientAttachGrace else { return false }
+        return !relay.isForwarding
     }
 
     private func setWait(_ next: AccountLogin.Wait?, detail: String? = nil) {

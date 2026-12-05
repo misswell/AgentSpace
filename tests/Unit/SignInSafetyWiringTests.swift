@@ -156,4 +156,33 @@ final class SignInSafetyWiringTests: XCTestCase {
         XCTAssertFalse(afterOpening.contains(".waiting(initialSession"),
                        "`.waiting(nil)` is not a state the panel can draw")
     }
+
+    /// §414: a system window closed before the account signs in must not
+    /// deaden the next Open Desktop click. The retained controller used to be
+    /// a reason to do nothing by itself, for as long as its wait lasted.
+    func testAnAbandonedWaitLetsTheNextClickOpenTheSystemClientAgain() throws {
+        let viewer = try source("apps/AgentSpace/Views/DesktopViewerWindowController.swift")
+        let launch = try XCTUnwrap(viewer.range(of: "private func startScreenSharingIfNeeded("))
+        let body = String(viewer[launch.lowerBound...].prefix(1500))
+        let kept = try XCTUnwrap(body.range(of: "guard retained.systemClientAbandoned else { return }"))
+        let stopped = try XCTUnwrap(body.range(of: "retained.stop()"))
+        let started = try XCTUnwrap(body.range(of: "controller.startScreenSharing("))
+        XCTAssertLessThan(kept.upperBound, stopped.lowerBound, "a retained attempt with its window open is left alone")
+        XCTAssertLessThan(stopped.upperBound, started.lowerBound, "an abandoned one is stopped before the client opens again")
+        XCTAssertFalse(body.contains("guard screenSharingControllers[space.id] == nil else { return }"))
+
+        let controller = try source("apps/AgentSpace/Services/AccountLoginController.swift")
+        let abandoned = try XCTUnwrap(controller.range(of: "var systemClientAbandoned: Bool {"))
+        let rule = String(controller[abandoned.lowerBound...].prefix(900)).filter { !$0.isWhitespace }
+        XCTAssertTrue(rule.contains("guardwait!=nil,letrelay,letopened=systemClientOpenedAtelse{returnfalse}"),
+                      "only a wait that has already opened the system window can be abandoned")
+        XCTAssertTrue(rule.contains(">Self.systemClientAttachGrace"),
+                      "the client gets the time to launch and attach before it counts as missing")
+        XCTAssertTrue(rule.contains("return!relay.isForwarding"),
+                      "an attached system client means the person still has the window")
+
+        let relay = try source("shared/Core/Sources/AgentSpaceCore/ScreenSharingRelay.swift")
+        XCTAssertTrue(relay.contains("public var isForwarding: Bool { queue.sync { !connections.isEmpty } }"),
+                      "the answer is the forwarded pair, read on the relay's own queue")
+    }
 }

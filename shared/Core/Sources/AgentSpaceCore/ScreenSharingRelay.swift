@@ -122,6 +122,10 @@ public final class ScreenSharingRelay: @unchecked Sendable {
 
     public func stop() { queue.async { [self] in close() } }
 
+    /// Whether Apple's client is attached right now. The pairs live on the
+    /// relay's own queue, whose callbacks never wait on the caller's thread.
+    public var isForwarding: Bool { queue.sync { !connections.isEmpty } }
+
     /// Stop accepting new clients, but let the already established connection
     /// finish when the person closes Screen Sharing. No idle listener remains.
     public func finishWhenConnectionCloses(onClosed: (() -> Void)? = nil) {
