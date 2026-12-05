@@ -4,8 +4,7 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/v3-plan.md`](v3-plan.md); detailed historical evidence remains in
 [`docs/validation.md`](validation.md).
 
-Last updated: 2026-12-06 on `master`. Current public release: **0.1.114**;
-0.1.115 is the build that stops the agent sign-in from rewriting the panel.
+Last updated: 2026-12-06 on `master`. Current public release: **0.1.115**.
 
 ## The agent sign-in rewrites the physical panel's mode (§417)
 
