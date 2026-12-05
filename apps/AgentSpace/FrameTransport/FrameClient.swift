@@ -197,7 +197,9 @@ final class FrameClient: ObservableObject {
     private func runReconnectLoop() {
         let delays: [TimeInterval] = [0.5, 1, 2, 5]
         var attempt = 0
+        var starvation = FrameStarvationPolicy()
         while !isStopped {
+            let framesBefore = renderStats.framesReceived
             do {
                 try openAndRead(); attempt = 0
             } catch let fault as SharedFrameMappingFault {
@@ -218,6 +220,13 @@ final class FrameClient: ObservableObject {
                 noteDisconnected(); publishError(AgentSpaceError(code: .workerOffline, message: "frame stream failed: \(error)"))
             }
             guard !isStopped else { break }
+            if starvation.record(deliveredFrames: renderStats.framesReceived > framesBefore) {
+                let message = NSLocalizedString("The agent desktop is not sending a picture. Its display may have gone with the Screen Sharing window; open the desktop again.", comment: "")
+                Self.log.error("frame stream gave up after \(FrameStarvationPolicy.limit) silent connections")
+                publishError(AgentSpaceError(code: .captureStreamFailed, message: message))
+                publishState(.failed(message))
+                break
+            }
             publishState(.reconnecting)
             Thread.sleep(forTimeInterval: delays[min(attempt, delays.count - 1)]); attempt += 1
         }
