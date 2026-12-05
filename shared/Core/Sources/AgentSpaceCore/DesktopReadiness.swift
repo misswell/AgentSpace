@@ -22,13 +22,6 @@ public struct DesktopFacts: Equatable, Sendable {
     public var dockRunning: Bool
     public var finderRunning: Bool
     public var screenLocked: Bool
-    /// `CGGetActiveDisplayList` in this session. Measured 2026-12-05: an agent
-    /// session created by Screen Sharing's High Performance path keeps running
-    /// after the person closes the window — Dock, Finder and login all still
-    /// answer — while the virtual display that window owned is gone. Nothing
-    /// else in this struct notices, so the session reported `desktop ready` and
-    /// the viewer opened on a display that no longer existed (§416).
-    public var activeDisplayCount: Int?
 
     public init(
         sessionDictionaryReadable: Bool,
@@ -36,8 +29,7 @@ public struct DesktopFacts: Equatable, Sendable {
         hasGraphicAccess: Bool?,
         dockRunning: Bool,
         finderRunning: Bool,
-        screenLocked: Bool,
-        activeDisplayCount: Int? = nil
+        screenLocked: Bool
     ) {
         self.sessionDictionaryReadable = sessionDictionaryReadable
         self.loginDone = loginDone
@@ -45,7 +37,6 @@ public struct DesktopFacts: Equatable, Sendable {
         self.dockRunning = dockRunning
         self.finderRunning = finderRunning
         self.screenLocked = screenLocked
-        self.activeDisplayCount = activeDisplayCount
     }
 }
 
@@ -57,7 +48,6 @@ public enum DesktopGap: String, CaseIterable, Equatable, Sendable {
     case locked
     case dock
     case finder
-    case display
 
     /// One clause, for a log line or a refusal a person has to read.
     public var clause: String {
@@ -68,7 +58,6 @@ public enum DesktopGap: String, CaseIterable, Equatable, Sendable {
         case .locked: return "the session's screen is locked"
         case .dock: return "the Dock is not running"
         case .finder: return "Finder is not running"
-        case .display: return "this session has no display"
         }
     }
 }
@@ -108,9 +97,6 @@ public enum DesktopReadinessCheck {
         if facts.screenLocked { gaps.append(.locked) }
         if !facts.dockRunning { gaps.append(.dock) }
         if !facts.finderRunning { gaps.append(.finder) }
-        // Nil is "the probe could not tell", which this rule has never taken as
-        // a pass (§0 of this file); zero is the display-less session of §416.
-        if (facts.activeDisplayCount ?? 0) < 1 { gaps.append(.display) }
         return DesktopReadiness(gaps: gaps)
     }
 

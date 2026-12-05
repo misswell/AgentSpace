@@ -678,7 +678,16 @@ if let row = clipboardRow, let value = AXUI.string(row, kAXValueAttribute as Str
     reports.note("  Clipboard paste value: [\(value)]")
 }
 
-// MARK: - Both authorization surfaces may only reuse a desktop.
+// MARK: - Phase F: both authorization surfaces keep the Screen Sharing door (§385)
+
+// The report this phase exists for: the entry that opens the agent's own session
+// was drawn only while the worker was offline or the desktop locked, so it hid
+// itself the moment signing in worked — which is exactly when a person part-way
+// through three privacy grants needs it back. Both authorization surfaces draw
+// it now, and the guide draws the flow *inside itself*: a window presents one
+// sheet at a time (§269), and the temporary Screen Sharing path lives only while
+// the view that opened it stays on screen, so a second sheet would close the
+// window it exists to keep open.
 func findInView(_ identifier: String) -> AXUIElement? {
     for container in AXUI.windows(pid) + alertContainers() {
         if let element = AXUI.find(container, identifier: identifier) { return element }
@@ -702,16 +711,7 @@ if let guideButton = findInView("openAgentPermissionGuide") {
     let guideDoor = AXUI.wait(15) { findInView("permissionGuideSignIn") }
     reports.check("the authorization guide carries the same door inline", "found",
                   guideDoor == nil ? "missing" : "found")
-    if let guideDoor {
-        AXUI.press(guideDoor)
-        let existing = AXUI.wait(10) { findInView("connectExistingAgentDesktop") }
-        reports.check("the sign-in panel offers an existing desktop", "found",
-                      existing == nil ? "missing" : "found")
-        reports.check("the panel offers the explicit virtual-display sign-in", "found",
-                      findInView("openAgentSystemSignIn") == nil ? "missing" : "found")
-    } else {
-        reports.note("  \(windowDiagnostics(pid))")
-    }
+    if guideDoor == nil { reports.note("  \(windowDiagnostics(pid))") }
 } else {
     reports.check("the authorization guide carries the same door inline", "found",
                   "guide button missing")

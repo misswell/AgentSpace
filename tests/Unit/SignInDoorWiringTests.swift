@@ -1,7 +1,14 @@
 import Foundation
 import XCTest
 
-/// Both authorization surfaces share one existing-desktop check.
+/// The door must not go back to being a state machine's accident.
+///
+/// `SignInDoorVisibilityTests` decides *when* an account is offered the Screen
+/// Sharing entry; these tests hold the two wiring facts that decide whether the
+/// person can actually reach it: that both authorization surfaces draw it, and
+/// that the guide draws the sign-in flow *inside itself* rather than as a sheet
+/// over a sheet, which a window cannot present (§269) and which would drop the
+/// relay the moment it closed.
 final class SignInDoorWiringTests: XCTestCase {
     private func source(_ relativePath: String) throws -> String {
         let url = URL(fileURLWithPath: #filePath)
@@ -64,7 +71,8 @@ final class SignInDoorWiringTests: XCTestCase {
     }
 
     /// The guide is the sheet a person lives in while approving, so the door has
-    /// to be in it — inline, because a window cannot present a second sheet.
+    /// to be in it — inline, because the Screen Sharing path stays alive only
+    /// while the view that opened it is on screen.
     func testTheAuthorizationGuideCarriesTheSignInPanelInline() throws {
         let guide = flat(try source("apps/AgentSpace/Views/PermissionGuideView.swift"))
         XCTAssertTrue(guide.contains("ifsnapshot.offersSignInDoor{signInDoor(snapshot.space)}"),
@@ -75,12 +83,16 @@ final class SignInDoorWiringTests: XCTestCase {
                        "the guide opens no sheet of its own — the panel it needs is already inside it")
     }
 
+    /// Both surfaces share one flow, and that flow owns the relay's lifetime.
     func testTheSheetAndThePanelAreTheSameFlow() throws {
         let sheet = flat(try source("apps/AgentSpace/Views/AccountLoginView.swift"))
-        XCTAssertTrue(sheet.contains("AgentSignInPanel(account:account,model:model)"))
-        let panel = flat(try source("apps/AgentSpace/Views/AgentSignInPanel.swift"))
-        XCTAssertTrue(panel.contains(".onDisappear{controller.stop(preserveConnection:true)}"))
-        XCTAssertTrue(panel.contains("controller.start()"))
-        XCTAssertTrue(panel.contains("controller.startScreenSharing()"))
+        XCTAssertTrue(sheet.contains("AgentSignInPanel(account:account,model:model,closesTemporaryWindow:closesWindowWhenConnected)"),
+                      "the sheet is chrome around the shared panel, not a second copy of the flow")
+        let panelPath = "apps/AgentSpace/Views/AgentSignInPanel.swift"
+        let panel = flat(try source(panelPath))
+        XCTAssertTrue(panel.contains(".onDisappear{controller.stop()}"),
+                      "the panel owns the relay, so leaving either surface closes the temporary path")
+        XCTAssertTrue(try source(panelPath).contains("controller.phase != .connected"),
+                      "a connected guide panel keeps itself on screen: hiding it would drop the window being watched")
     }
 }

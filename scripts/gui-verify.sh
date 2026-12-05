@@ -322,27 +322,19 @@ if pgrep -U "$(id -u)" -f "AgentSpace.app/Contents/MacOS/AgentSpace" >/dev/null 
   rm -rf "$GUI_ROOT"
   exit 1
 fi
-# Launch the bundle through LaunchServices, as a person does. A first-launch
-# panel can wait indefinitely for its scene otherwise, while a normal `open`
-# reaches the window before the first accessibility sample. Keep the known
-# argv-domain restoration override: it writes nothing and removes AppKit's
-# restored `AgentSpace-Window` from the shared defaults. The test registry still
-# reaches the process because `open` preserves the caller's environment.
-APP_PID=""
-AGENTSPACE_ROOT="$GUI_ROOT" \
-  /usr/bin/open -n "$APP_BUNDLE" --args -NSQuitAlwaysKeepsWindows NO
-for attempt in $(seq 1 50); do
-  APP_PID="$(pgrep -U "$(id -u)" -nf "$APP_BIN" 2>/dev/null || true)"
-  [ -n "$APP_PID" ] && break
-  sleep 0.2
-done
-if [ -z "$APP_PID" ]; then
-  echo "gui-verify: the bundle did not produce a running process" >&2
-  exit 1
-fi
+# `-NSQuitAlwaysKeepsWindows NO` is an argv-domain override: it writes nothing
+# and changes nothing the user sees. It removes one known source of extra
+# windows — AppKit restoring what a previous verification run left in the shared
+# `com.agentspace.*` defaults (the installed copy shares that domain, and its
+# window autosave names run up to AppWindow-4). It is not claimed to explain the
+# whole of this check's history: with the flag in place a run still settled at
+# two windows once (§299 row 643). The §41 defect the check exists for is queued
+# deep-link re-delivery, and those windows still arrive with restoration off.
+"$APP_BIN" -NSQuitAlwaysKeepsWindows NO >/dev/null 2>&1 &
+APP_PID=$!
 # Every query below addresses the app by pid for the same reason.
 PT="first application process whose unix id is $APP_PID"
-sleep 2
+sleep 5
 # `open` hands its own environment to the application it launches — measured,
 # not assumed: the copy this script returned to the owner carried
 # `AGENTSPACE_ROOT=/tmp/gui-verify-root.a6EBZu` in its process environment, so
@@ -350,7 +342,7 @@ sleep 2
 # Agent as missing (§300). Every `open` below therefore runs with the test
 # variables removed, and the hand-back is checked afterwards.
 cleanup() {
-  [ -n "${APP_PID:-}" ] && kill "$APP_PID" 2>/dev/null
+  kill $APP_PID 2>/dev/null
   rm -rf "$GUI_ROOT"
   [ -n "$WAS_RUNNING_APP" ] && env -u AGENTSPACE_ROOT -u AGENTSPACE_GUI_APP open "$WAS_RUNNING_APP"
   sleep 2
@@ -864,7 +856,14 @@ esac
 # This phase's instance is left running; the EXIT trap kills it and this root is
 # removed in the report section below, same as the deep-link phase's.
 
-# Both authorization surfaces must offer the existing-desktop check.
+# --- The sign-in door on both authorization surfaces (§385) -------------------
+# The owner's report: the entry that opens the agent's own session was drawn only
+# while the worker was offline or the desktop locked, so it hid itself the moment
+# signing in worked — exactly when a person part-way through three privacy grants
+# needs it back. Asserted on the card, then inside the guide the card opens: the
+# guide carries the sign-in flow itself, because a window presents one sheet at a
+# time (§269) and the temporary Screen Sharing path lives only while the view
+# that opened it stays on screen.
 DOOR_CARD=""
 for attempt in 1 2 3 4 5 6 7 8 9 10; do
   DOOR_CARD="$(osascript -e "$(cat /tmp/gui-verify-lib.applescript)
@@ -881,13 +880,6 @@ check "the permissions card carries the sign-in door" "found" "$DOOR_CARD"
 # The press is the only way to reach the sheet, and a click on a disabled
 # SwiftUI button is a no-op, so the door is read back from inside the sheet this
 # run opened rather than assumed from the button being there.
-#
-# Both doors, since §414. 0.1.112 removed the system sign-in and this check
-# then read its presence as "unsafe"; the owner rejected that model the same day
-# — 「原来的功能不要删，你要加就加新功能，两个同时都可以用的」 — and the explicit
-# Apple Screen Sharing login came back beside the existing-desktop check. The
-# gate had not run since (locked host), so it kept the retired rule until
-# 2026-12-05, when it failed build 651 on exactly that line.
 DOOR_GUIDE="$(osascript -e "$(cat /tmp/gui-verify-lib.applescript)
 tell application \"System Events\"
 	set _p to ($PT)
@@ -895,15 +887,10 @@ tell application \"System Events\"
 	if _g is missing value then return \"guide button missing\"
 	click _g
 	delay 3
-	set _door to my findEverywhere(_p, \"permissionGuideSignIn\")
-	if _door is missing value then return \"missing\"
-	click _door
-	delay 1
-	if my findEverywhere(_p, \"connectExistingAgentDesktop\") is missing value then return \"existing desktop action missing\"
-	if my findEverywhere(_p, \"openAgentSystemSignIn\") is missing value then return \"system sign-in action missing\"
+	if my findEverywhere(_p, \"permissionGuideSignIn\") is missing value then return \"missing\"
 	return \"found\"
 end tell" 2>/dev/null | tr -d '\n')"
-check "the authorization guide carries both doors inline" "found" "$DOOR_GUIDE"
+check "the authorization guide carries the same door inline" "found" "$DOOR_GUIDE"
 
 # --- report ------------------------------------------------------------------
 rm -rf "$TMPROOT" /tmp/gui-verify-lib.applescript /tmp/gui-verify-windows.txt

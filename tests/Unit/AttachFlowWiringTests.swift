@@ -29,10 +29,8 @@ final class AttachFlowWiringTests: XCTestCase {
     func testTheNextStepIsDecidedFromTheSavedAccountState() throws {
         let appModel = try source("apps/AgentSpace/Models/AppModel.swift")
         XCTAssertTrue(
-            appModel.contains("account.state == .needsLogin")
-                && appModel.contains(".finishSetup")
-                && appModel.contains(".authorize"),
-            "attachAccount must keep the persisted needsLogin meaning and everything else as authorization")
+            appModel.contains("account.state == .needsLogin ? .finishSetup : .authorize"),
+            "attachAccount must read the saved record's state to pick the completion's next step")
         XCTAssertTrue(
             appModel.contains("attachedSpaceID = account.id"),
             "the bridge needs the new account's id to select it and open its guide")

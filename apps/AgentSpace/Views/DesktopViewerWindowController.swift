@@ -20,82 +20,8 @@ final class DesktopViewerWindowManager {
     static let shared = DesktopViewerWindowManager()
 
     private var controllers: [UUID: DesktopViewerWindowController] = [:]
-    private var checking = Set<UUID>()
-    private var screenSharingControllers: [UUID: AccountLoginController] = [:]
 
     func open(for space: AgentAccount, model: AppModel) {
-        Task {
-            let result = await openChecked(for: space, model: model)
-            guard result != .connected, result != .cancelled else { return }
-            if result == .needsLogin || result == .locked || result == .noDisplay {
-                startScreenSharingIfNeeded(for: space, model: model)
-                return
-            }
-            var error = AppModel.PresentedError(code: result.code, message: result.message, spaceName: space.name)
-            if case .repair = result {
-                error.actionTitle = NSLocalizedString("Reinstall Helper…", comment: "")
-                error.action = { [weak model] in model?.reinstallHelper() }
-            } else if result == .needsLogin,
-                      model.snapshots.first(where: { $0.id == space.id })?.workerOnline == false {
-                error.actionTitle = NSLocalizedString("Start Agent", comment: "")
-                error.action = { [weak model] in model?.startWorker(space) }
-            }
-            model.lastError = error
-        }
-    }
-
-    /// The product's primary desktop action is one click from the main
-    /// account. When no Aqua session exists, this starts Apple's explicit
-    /// Screen Sharing login for that account. The system client owns password
-    /// entry and session selection. A verified UID/desktop still gates the
-    /// viewer; AgentSpace never substitutes the main account's GUI session.
-    private func startScreenSharingIfNeeded(for space: AgentAccount, model: AppModel) {
-        if let retained = screenSharingControllers[space.id] {
-            // A retained attempt with Apple's window still open is the one
-            // already running; this click changes nothing. Without the window
-            // it is a wait nobody can finish, so the client opens again.
-            guard retained.systemClientAbandoned else { return }
-            retained.stop()
-        }
-        let controller = AccountLoginController(account: space, model: model)
-        screenSharingControllers[space.id] = controller
-        controller.startScreenSharing(
-            onConnected: { [weak self, weak model] in
-                guard let self, let model else { return }
-                self.showVerifiedDesktop(for: space, model: model)
-            },
-            onFailure: { [weak self, weak model] message in
-                self?.screenSharingControllers.removeValue(forKey: space.id)
-                guard let model else { return }
-                model.lastError = AppModel.PresentedError(
-                    code: "SESSION_NOT_READY",
-                    message: message,
-                    spaceName: space.name)
-            },
-            onClosed: { [weak self] in
-                self?.screenSharingControllers.removeValue(forKey: space.id)
-            })
-    }
-
-    /// Toolbar, cards, permission guide, locked overlay and deep links all
-    /// check before creating a viewer or raising a previously opened one.
-    func openChecked(for space: AgentAccount, model: AppModel) async -> AccountLoginController.Resolution {
-        guard checking.insert(space.id).inserted else { return .cancelled }
-        defer { checking.remove(space.id) }
-        let result = await AccountLoginController.resolve(account: space, model: model)
-        guard !Task.isCancelled else { return .cancelled }
-        switch result {
-        case .connected:
-            guard model.snapshots.contains(where: { $0.space.id == space.id && $0.space.uid == space.uid }) else {
-                return .cancelled
-            }
-            showVerifiedDesktop(for: space, model: model)
-        default: break
-        }
-        return result
-    }
-
-    private func showVerifiedDesktop(for space: AgentAccount, model: AppModel) {
         if let controller = controllers[space.id] {
             controller.show()
             return

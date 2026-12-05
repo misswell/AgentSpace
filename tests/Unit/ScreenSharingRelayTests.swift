@@ -3,14 +3,13 @@ import Network
 @testable import AgentSpaceCore
 
 final class ScreenSharingRelayTests: XCTestCase {
-    func testRelayDrainsExistingConnectionWithoutAcceptingNewOnes() async throws {
+    func testRelayPreservesFragmentedDuplexBytesAndClosesItsListener() async throws {
         let queue = DispatchQueue(label: "AgentSpace.relay-test")
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         let server = try NWListener(using: parameters)
         let listening = expectation(description: "test service listening")
         let closed = expectation(description: "forwarded connection closed")
-        let drained = expectation(description: "relay reports its last connection closed")
         server.stateUpdateHandler = { if case .ready = $0 { listening.fulfill() } }
         server.newConnectionHandler = { connection in
             func echo() {
@@ -57,16 +56,8 @@ final class ScreenSharingRelayTests: XCTestCase {
         client.start(queue: queue)
         await fulfillment(of: [received], timeout: 10)
         XCTAssertEqual(echoed, payload)
-        relay.finishWhenConnectionCloses { drained.fulfill() }
-        let stillConnected = expectation(description: "existing connection remains usable")
-        let followUp = Data("still connected".utf8)
-        client.receive(minimumIncompleteLength: followUp.count, maximumLength: followUp.count) { data, _, _, error in
-            XCTAssertNil(error)
-            XCTAssertEqual(data, followUp)
-            stillConnected.fulfill()
-        }
-        client.send(content: followUp, completion: .contentProcessed { error in XCTAssertNil(error) })
-        await fulfillment(of: [stillConnected], timeout: 5)
+        relay.stop()
+        await fulfillment(of: [closed], timeout: 5)
 
         let refused = expectation(description: "listener gone")
         let next = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: relayPort)!, using: .tcp)
@@ -84,9 +75,6 @@ final class ScreenSharingRelayTests: XCTestCase {
         }
         next.start(queue: queue)
         await fulfillment(of: [refused], timeout: 5)
-        client.cancel()
-        await fulfillment(of: [drained], timeout: 5)
-        await fulfillment(of: [closed], timeout: 5)
     }
 
     func testCancelledRelayCannotReopen() async {
@@ -94,71 +82,6 @@ final class ScreenSharingRelayTests: XCTestCase {
         relay.stop()
         do { _ = try await relay.start(); XCTFail("cancelled relay reopened") }
         catch { XCTAssertTrue(error is ScreenSharingRelay.Failure) }
-    }
-
-    /// §414: before the launcher opens Apple's client a second time it asks
-    /// the relay whether the first one is still attached. The answer follows
-    /// the forwarded pair, not the listener: during a wait the listener stays
-    /// open with no client, which is exactly what a closed window leaves.
-    func testTheRelaySaysWhetherASystemClientIsAttached() async throws {
-        let queue = DispatchQueue(label: "AgentSpace.relay-test.attached")
-        let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        let server = try NWListener(using: parameters)
-        let listening = expectation(description: "test service listening")
-        let dropped = (1...2).map { expectation(description: "relay dropped its pair \($0)") }
-        // Read and written on `queue` only, where each server connection reports.
-        final class Counter { var value = 0 }
-        let accepted = Counter()
-        let banner = Data("RFB 003.889\n".utf8)
-        server.stateUpdateHandler = { if case .ready = $0 { listening.fulfill() } }
-        server.newConnectionHandler = { connection in
-            accepted.value += 1
-            let order = accepted.value
-            connection.start(queue: queue)
-            // The banner, then the connection is held until the relay drops it.
-            connection.send(content: banner, completion: .contentProcessed { _ in })
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { _, _, complete, error in
-                XCTAssertTrue(complete || error != nil, "server connection \(order) was answered, not dropped")
-                guard order <= dropped.count else { return }
-                dropped[order - 1].fulfill()
-            }
-        }
-        server.start(queue: queue)
-        defer { server.cancel() }
-        await fulfillment(of: [listening], timeout: 5)
-        let relay = ScreenSharingRelay(destinationPort: try XCTUnwrap(server.port?.rawValue))
-        defer { relay.stop() }
-        let relayPort = try await relay.start()
-        XCTAssertFalse(relay.isForwarding, "an open listener is not an attached client")
-
-        func attach(_ number: Int) async -> NWConnection {
-            let client = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: relayPort)!, using: .tcp)
-            let greeted = expectation(description: "client \(number) received the banner through the relay")
-            client.stateUpdateHandler = { state in
-                guard case .ready = state else { return }
-                client.receive(minimumIncompleteLength: banner.count, maximumLength: banner.count) { data, _, _, error in
-                    XCTAssertEqual(data, banner)
-                    XCTAssertNil(error)
-                    greeted.fulfill()
-                }
-            }
-            client.start(queue: queue)
-            await fulfillment(of: [greeted], timeout: 5)
-            return client
-        }
-
-        let first = await attach(1)
-        XCTAssertTrue(relay.isForwarding, "the pair exists while the window is open")
-        first.cancel()
-        await fulfillment(of: [dropped[0]], timeout: 5)
-        XCTAssertFalse(relay.isForwarding, "a closed window leaves no pair behind")
-
-        let second = await attach(2)
-        XCTAssertTrue(relay.isForwarding, "the listener that stayed open takes the next client")
-        second.cancel()
-        await fulfillment(of: [dropped[1]], timeout: 5)
-        XCTAssertFalse(relay.isForwarding)
     }
 
     /// macOS files the remembered Screen Sharing password under

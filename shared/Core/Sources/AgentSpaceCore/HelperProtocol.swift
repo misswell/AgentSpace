@@ -24,10 +24,12 @@ public enum HelperOperation: String, Codable, Sendable, CaseIterable {
     case logoutSession
     case sessionInfo
     case helperStatus
-    /// §415: put the system's console-user record back on the asking account,
-    /// which must be the account whose session is on the console.
-    case restoreConsoleUserRecord
-    /// Retained for decoding older requests; both operations are refused.
+    /// Put one address on `lo0` (SIOCAIFADDR, no shell). The per-account
+    /// loopback address feature — opt-in, off by default, and the only new
+    /// privileged operation of §401. The address must be inside 127.100.0.0/16;
+    /// `HelperValidation` refuses everything else, so root is reachable for
+    /// exactly one /16 of loopback and nothing can name an interface, a route
+    /// or a command.
     case addLoopbackAlias
     case removeLoopbackAlias
 }
@@ -52,11 +54,10 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     /// For teardown: the attached account's recorded uid. It lets V3 clean up
     /// an attachment even if that account was later removed externally.
     public var uid: uid_t?
-    /// Retained for decoding older loopback alias requests, which are refused.
+    /// For `addLoopbackAlias` / `removeLoopbackAlias`: the dotted-quad IPv4
+    /// address to put on, or take off, `lo0`. Validated to the feature's own
+    /// 127.100.0.0/16 before the helper will touch it.
     public var address: String?
-    /// Opt-in for the additive headless system LaunchDaemon. Older clients omit
-    /// it, so a newly updated helper keeps their lifecycle Aqua-only.
-    public var allowHeadless: Bool?
 
     public init(
         id: String = UUID().uuidString,
@@ -69,8 +70,7 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         mainUser: String? = nil,
         runtimeRoot: String? = nil,
         uid: uid_t? = nil,
-        address: String? = nil,
-        allowHeadless: Bool? = nil
+        address: String? = nil
     ) {
         self.id = id
         self.operation = operation
@@ -83,7 +83,6 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         self.runtimeRoot = runtimeRoot
         self.uid = uid
         self.address = address
-        self.allowHeadless = allowHeadless
     }
 }
 
@@ -404,24 +403,28 @@ public enum HelperValidation {
             }
             return validateAttachedUser(username, mainUser: request.mainUser, existingAccounts: existingAccounts)
 
-        case .restoreConsoleUserRecord:
-            guard let mainUser = request.mainUser else {
-                return AgentSpaceError(code: .helperRejected, message: "\(request.operation.rawValue) requires the main user")
-            }
-            // The account the record may be moved to, and no other: an ordinary
-            // human's account, never a system one. The daemon also checks that
-            // the asking process really runs as that account.
-            if protectedAccounts.contains(mainUser) {
+        case .addLoopbackAlias, .removeLoopbackAlias:
+            // No account, no path, no command: exactly one dotted-quad address,
+            // and only inside the feature's own 127.100.0.0/16. Root is
+            // reachable for nothing else through this operation.
+            guard let address = request.address, let parsed = IPv4Address(address) else {
                 return AgentSpaceError(
                     code: .helperRejected,
-                    message: "\(mainUser) is a system account; the console-user record can never name it")
+                    message: "\(request.operation.rawValue) requires a dotted-quad IPv4 address")
             }
-            return validateMainUser(mainUser, existingAccounts: existingAccounts)
-
-        case .addLoopbackAlias, .removeLoopbackAlias:
-            return AgentSpaceError(
-                code: .helperRejected,
-                message: "\(request.operation.rawValue) is unavailable: loopback alias management has been retired")
+            let raw = parsed.rawValue
+            let inRange = (raw >> 24) & 0xff == 127 && (raw >> 16) & 0xff == 100
+            guard inRange else {
+                return AgentSpaceError(
+                    code: .helperRejected,
+                    message: "\(request.operation.rawValue) refuses \(address): only 127.100.0.0/16, the port-map feature's own range")
+            }
+            guard (raw & 0xffff) != 0, (raw & 0xffff) != 0xffff else {
+                return AgentSpaceError(
+                    code: .helperRejected,
+                    message: "\(request.operation.rawValue) refuses \(address): the range's first and last addresses are not handed out")
+            }
+            return nil
         }
     }
 }
@@ -450,8 +453,6 @@ public enum HelperCommand {
     public static let workerExecutionRoot = "/Library/Application Support/AgentSpace/Worker/active"
     public static let workerExecutionPath = "\(workerExecutionRoot)/agentspace-worker"
     public static let workerLaunchAgentRoot = "/Library/Application Support/AgentSpace/Worker/LaunchAgents"
-    public static let workerLaunchDaemonRoot = "/Library/LaunchDaemons"
-    public static let keepAliveKey = ["Keep", "Alive"].joined()
 
     /// Root-owned, versioned worker location. The version is a build constant,
     /// never request data; keeping it in the path lets an updated helper install
@@ -494,7 +495,7 @@ public enum HelperCommand {
             <string>Aqua</string>
             <key>RunAtLoad</key>
             <true/>
-            <key>\(keepAliveKey)</key>
+            <key>KeepAlive</key>
             <dict>
                 <key>SuccessfulExit</key>
                 <false/>
@@ -523,72 +524,6 @@ public enum HelperCommand {
         "\(BundleIdentifiers.worker).\(spaceID.uuidString)"
     }
 
-    /// The boot-time counterpart to `workerLaunchAgent`. It uses the same label
-    /// in the system domain so the two domains cannot be mistaken for separate
-    /// accounts. `UserName` drops the Worker to the attached standard user, and
-    /// the absent `LimitLoadToSessionType` means launchd can run it after boot
-    /// without WindowServer or a GUI login.
-    public static func headlessWorkerLaunchDaemon(
-        spaceID: UUID,
-        username: String,
-        homeDirectory: String,
-        workerPath: String,
-        runtimeRoot: String
-    ) -> String {
-        let label = workerLabel(spaceID: spaceID)
-        let paths = RuntimePaths(spaceID: spaceID, root: runtimeRoot)
-        return """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-        <plist version="1.0">
-        <dict>
-            <key>Label</key>
-            <string>\(label)</string>
-            <key>ProgramArguments</key>
-            <array>
-                <string>\(workerPath)</string>
-                <string>--space-id</string>
-                <string>\(spaceID.uuidString)</string>
-                <string>--runtime-dir</string>
-                <string>\(runtimeRoot)</string>
-                <string>--headless</string>
-                <string>--quiet</string>
-            </array>
-            <key>RunAtLoad</key>
-            <true/>
-            <key>\(keepAliveKey)</key>
-            <dict>
-                <key>SuccessfulExit</key>
-                <false/>
-            </dict>
-            <key>UserName</key>
-            <string>\(username)</string>
-            <key>WorkingDirectory</key>
-            <string>\(homeDirectory)</string>
-            <key>EnvironmentVariables</key>
-            <dict>
-                <key>AGENTSPACE_ROOT</key>
-                <string>\(runtimeRoot)</string>
-                <key>HOME</key>
-                <string>\(homeDirectory)</string>
-                <key>USER</key>
-                <string>\(username)</string>
-                <key>LOGNAME</key>
-                <string>\(username)</string>
-            </dict>
-            <key>StandardOutPath</key>
-            <string>\(paths.workerOutLogPath)</string>
-            <key>StandardErrorPath</key>
-            <string>\(paths.workerErrLogPath)</string>
-            <key>ProcessType</key>
-            <string>Background</string>
-            <key>ExitTimeOut</key>
-            <integer>15</integer>
-        </dict>
-        </plist>
-        """
-    }
-
     /// Reloads a worker LaunchAgent from its on-disk plist before starting it.
     ///
     /// `launchctl kickstart -k` only restarts the configuration already cached
@@ -600,21 +535,6 @@ public enum HelperCommand {
         public let bootout: [String]
         public let bootstrap: [String]
         public let kickstart: [String]
-    }
-
-    /// Lifecycle commands for the system-domain Worker. There is deliberately
-    /// no `bootout system` here: AgentSpace controls only its own typed job with
-    /// enable, bootstrap, kickstart and kill, and leaves launchd's domain
-    /// membership untouched until the next reboot removes a detached plist.
-    public struct HeadlessWorkerCommands: Equatable {
-        public let print: [String]
-        public let enable: [String]
-        public let bootstrap: [String]
-        public let kickstart: [String]
-        public let kill: [String]
-        public let disable: [String]
-
-        public var serviceDomain: String { print.last ?? "" }
     }
 
     public static func workerReloadCommands(
@@ -635,20 +555,33 @@ public enum HelperCommand {
         "\(workerLaunchAgentRoot)/\(workerLabel(spaceID: spaceID)).plist"
     }
 
-    public static func canonicalWorkerLaunchDaemonPath(spaceID: UUID) -> String {
-        "\(workerLaunchDaemonRoot)/\(workerLabel(spaceID: spaceID)).plist"
-    }
-
-    public static func headlessWorkerCommands(spaceID: UUID, plistPath: String) -> HeadlessWorkerCommands {
-        let label = workerLabel(spaceID: spaceID)
-        let service = "system/\(label)"
-        return HeadlessWorkerCommands(
-            print: [launchctl, "print", service],
-            enable: [launchctl, "enable", service],
-            bootstrap: [launchctl, "bootstrap", "system", plistPath],
-            kickstart: [launchctl, "kickstart", "-k", service],
-            kill: [launchctl, "kill", "SIGTERM", service],
-            disable: [launchctl, "disable", service])
+    /// Worker processes a restart must terminate, parsed from
+    /// `ps -axo pid=,uid=,command=` output.
+    ///
+    /// Launchd can only replace a job it manages. A worker started outside
+    /// launchd keeps the runtime lock through an install+start, so the new
+    /// process dies with "another worker is already serving this agent" and the
+    /// old binary keeps answering — measured 2026-09-24, when an update swapped
+    /// the files successfully but the account kept serving the previous version
+    /// (§336 row 968). The scan is deliberately narrow: the account's own uid,
+    /// a command line under one of the helper's own worker paths.
+    public static func unmanagedWorkerPids(
+        _ psOutput: String,
+        uid: uid_t,
+        executionPathPrefixes: [String]
+    ) -> [Int32] {
+        var pids: [Int32] = []
+        for line in psOutput.split(separator: "\n") {
+            let fields = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+            guard fields.count == 3,
+                  let pid = Int32(fields[0]),
+                  let lineUID = uid_t(fields[1]) else { continue }
+            guard lineUID == uid else { continue }
+            let command = fields[2].drop { $0 == " " }
+            guard executionPathPrefixes.contains(where: command.hasPrefix) else { continue }
+            pids.append(pid)
+        }
+        return pids.sorted()
     }
 
     /// The exact path a worker LaunchAgent is written to inside a Space's home.

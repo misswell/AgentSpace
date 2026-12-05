@@ -69,7 +69,7 @@ private struct SidebarRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            StatusDot(state: snapshot.displayState, headless: snapshot.backend == .headless)
+            StatusDot(state: snapshot.displayState)
             VStack(alignment: .leading, spacing: 1) {
                 Text(snapshot.space.name)
                     .lineLimit(1)
@@ -97,9 +97,12 @@ struct SpaceDetailView: View {
     @State private var showingFusionWindows = false
     @State private var desktopSheet: DesktopSheet?
 
-    /// Both labels open the same existing-desktop check.
+    /// The page's one Screen Sharing door has two intents: sign in (the window
+    /// is temporary and closes when the desktop is up), and look at a working
+    /// desktop to approve panes (the window stays until the person is done).
     private struct DesktopSheet: Identifiable {
         let account: AgentAccount
+        let closesWindowWhenConnected: Bool
         var id: AgentAccount.ID { account.id }
     }
 
@@ -115,8 +118,7 @@ struct SpaceDetailView: View {
                                 message: problem.message,
                                 fix: problem.code.remediation)
                         }
-                        if snapshot.backend != .headless,
-                           snapshot.workerOnline,
+                        if snapshot.workerOnline,
                            !snapshot.accessibility || !snapshot.screenRecording {
                             setupBanner(snapshot)
                         }
@@ -162,7 +164,7 @@ struct SpaceDetailView: View {
                 } label: {
                     Label(NSLocalizedString("Open Desktop", comment: ""), systemImage: "display")
                 }
-                .disabled(model.selected == nil || model.selected?.effectiveState == .console)
+                .disabled(model.selected?.display == nil)
 
                 Button {
                     showingFusionWindows = true
@@ -191,7 +193,7 @@ struct SpaceDetailView: View {
                 } label: {
                     Label("Apps", systemImage: "square.grid.2x2")
                 }
-                .disabled(model.selected == nil || model.selected?.backend == .headless)
+                .disabled(model.selected == nil)
 
                 // The one refresh on this page. The page header and the
                 // authorization card each carried a button that ran this same
@@ -255,7 +257,8 @@ struct SpaceDetailView: View {
             }
         }
         .sheet(item: $desktopSheet) { sheet in
-            AccountLoginView(account: sheet.account, model: model)
+            AccountLoginView(account: sheet.account, model: model,
+                             closesWindowWhenConnected: sheet.closesWindowWhenConnected)
         }
     }
 
@@ -286,24 +289,6 @@ struct SpaceDetailView: View {
                     ? String(format: NSLocalizedString("running (pid %@)", comment: ""), snapshot.workerPID.map(String.init) ?? "?")
                     : NSLocalizedString("not running", comment: ""),
                   tint: snapshot.workerOnline ? nil : .red)
-            Field(label: NSLocalizedString("Runtime", comment: ""),
-                  value: snapshot.backend?.displayName ?? NSLocalizedString("unknown", comment: ""))
-            Field(label: NSLocalizedString("Session phase", comment: ""),
-                  value: snapshot.sessionPhase.rawValue,
-                  monospaced: true)
-            if snapshot.graphicalSession == false {
-                Field(label: NSLocalizedString("Desktop", comment: ""), value: AgentSessionPhase.needsLogin.rawValue)
-                Text("Desktop permissions require an existing login. You can start background commands without these permissions.")
-                    .font(.callout).fixedSize(horizontal: false, vertical: true)
-            }
-            if !snapshot.workerOnline && snapshot.effectiveState != .console {
-                Button("Start Agent") { model.startWorker(snapshot.space) }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("startNativeAgentButton")
-                    .disabled(model.updatingWorker != nil || model.finishingSetup != nil || model.isInstallingHelper)
-                Text("Uses an existing desktop when available. Otherwise, commands run in the background without signing in.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
             Field(label: NSLocalizedString("Session", comment: ""), value: snapshot.sessionVerdict ?? NSLocalizedString("unknown", comment: ""), monospaced: true)
             Field(label: NSLocalizedString("Accepts input", comment: ""),
                   value: snapshot.acceptsInput ? NSLocalizedString("yes", comment: "") : NSLocalizedString("no", comment: ""),
@@ -415,15 +400,9 @@ struct SpaceDetailView: View {
     /// this card is the one place users need to come back to for authorization.
     private func permissionsCard(_ snapshot: SpaceSnapshot) -> some View {
         Card(title: NSLocalizedString("Permissions & authorization", comment: "")) {
-            if snapshot.backend == .headless || snapshot.graphicalSession == false {
-                Text("Desktop permissions require an existing login. You can start background commands without these permissions.")
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(String(format: NSLocalizedString("Authorize %@ here. These buttons open System Settings in that account's own session; you do not need to find AgentSpace after switching users.", comment: ""), snapshot.space.username))
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(String(format: NSLocalizedString("Authorize %@ here. These buttons open System Settings in that account's own session; you do not need to find AgentSpace after switching users.", comment: ""), snapshot.space.username))
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
             Text(NSLocalizedString("The permission entry is agentspace-worker. It is a background process, not a separate app to launch or install.", comment: ""))
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -453,14 +432,12 @@ struct SpaceDetailView: View {
                     title: NSLocalizedString("Open Accessibility settings", comment: ""),
                     icon: "person.crop.circle.badge.checkmark",
                     identifier: "openAgentAccessibilitySettings")
-                    .disabled(snapshot.backend == .headless || snapshot.graphicalSession == false)
                 permissionButton(
                     snapshot,
                     pane: .screenRecording,
                     title: NSLocalizedString("Open Screen Recording settings", comment: ""),
                     icon: "record.circle",
                     identifier: "openAgentScreenRecordingSettings")
-                    .disabled(snapshot.backend == .headless || snapshot.graphicalSession == false)
             }
 
             permissionButton(
@@ -469,7 +446,6 @@ struct SpaceDetailView: View {
                 title: NSLocalizedString("Open Full Disk Access settings", comment: ""),
                 icon: "lock.open.trianglebadge.exclamationmark",
                 identifier: "openAgentFullDiskAccessSettings")
-                .disabled(snapshot.backend == .headless || snapshot.graphicalSession == false)
 
             Text(NSLocalizedString("The first two are required. Full Disk Access is optional and covers this account's Desktop, Documents, Downloads and other apps' data; without it the agent simply keeps out of those folders.", comment: ""))
                 .font(.caption)
@@ -490,7 +466,7 @@ struct SpaceDetailView: View {
                 .disabled(model.authorizingPermission != nil || model.openingSystemSettings != nil || model.updatingWorker != nil || model.finishingSetup != nil)
             }
 
-            if !snapshot.workerOnline && snapshot.graphicalSession == true {
+            if !snapshot.workerOnline {
                 Label(NSLocalizedString("The worker is not running yet. Clicking any permission button will install/start it first, then open the matching System Settings pane.", comment: ""), systemImage: "arrow.down.circle")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -499,10 +475,20 @@ struct SpaceDetailView: View {
         }
     }
 
+    /// The door stays on the page whatever the worker says. It used to appear
+    /// only while the account was offline or locked, so the one person who most
+    /// needed it — a grant ticked, the Screen Sharing window closed, two panes
+    /// still to approve — had a single way back into that session: Fast User
+    /// Switching, once per remaining permission. Watching that session is also
+    /// the only way to approve at all while Screen Recording, the permission
+    /// being granted, is still missing: the built-in viewer cannot show a frame
+    /// without it.
     private func signInDoor(_ snapshot: SpaceSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             doorButton(space: snapshot.space, urgent: snapshot.signInDoorIsUrgent)
-            Text("AgentSpace only opens an existing desktop. It will never sign in another user or use your desktop.")
+            Text(snapshot.signInDoorIsUrgent
+                 ? NSLocalizedString("Keep that window on screen while you approve. Every pane the buttons below open appears inside it, so all three grants happen in one visit and you never switch users.", comment: "")
+                 : NSLocalizedString("Keep that window on screen while you approve. Every pane the buttons above open appears inside it, so all three grants happen in one visit and you never switch users.", comment: ""))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -512,8 +498,8 @@ struct SpaceDetailView: View {
     @ViewBuilder
     private func doorButton(space: AgentAccount, urgent: Bool) -> some View {
         let label = Label(urgent
-                          ? NSLocalizedString("Check existing desktop", comment: "")
-                          : NSLocalizedString("Connect to this desktop", comment: ""),
+                          ? NSLocalizedString("Sign In or Unlock Agent", comment: "")
+                          : NSLocalizedString("Open this desktop with Screen Sharing", comment: ""),
                           systemImage: "person.crop.circle.badge.key")
         // One handle per surface, at 16 characters or longer. Both halves are
         // about `scripts/release.sh` step 1b, which reads the identifiers layer 4
@@ -523,7 +509,7 @@ struct SpaceDetailView: View {
         // string* — inline in the String's own words, never contiguous in the
         // binary — so the check cannot see it at all (validation §386).
         let action: () -> Void = {
-            desktopSheet = DesktopSheet(account: space)
+            desktopSheet = DesktopSheet(account: space, closesWindowWhenConnected: urgent)
         }
         let blocked = model.finishingSetup != nil || model.updatingWorker != nil || model.authorizingPermission != nil
         if urgent {
@@ -693,9 +679,27 @@ struct SpaceDetailView: View {
     /// to do in the other session.
     @ViewBuilder
     private func setupCard(_ snapshot: SpaceSnapshot) -> some View {
-        if !snapshot.acceptsInput, snapshot.effectiveState != .console,
-           snapshot.backend != .headless, snapshot.workerOnline || snapshot.graphicalSession == true {
+        if !snapshot.acceptsInput && snapshot.effectiveState != .console {
             Card(title: NSLocalizedString("Setup", comment: "")) {
+                Text(NSLocalizedString("Use Sign In Agent to sign in from this desktop, or use Fast User Switching.", comment: ""))
+                    .font(.callout)
+                Text(NSLocalizedString("The connected account does not contain a second AgentSpace app. The background agentspace-worker runs there and uses that account's System Settings permissions.", comment: ""))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(NSLocalizedString("When you switch to the connected account, its AgentSpace panel is intentionally empty. Use the System Settings opened by these buttons, then switch back to your own account.", comment: ""))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    step(1, NSLocalizedString("Open Fast User Switching from the menu bar", comment: ""), done: true)
+                    step(2, String(format: NSLocalizedString("Sign in as “%@”", comment: ""), snapshot.space.username), done: snapshot.workerOnline)
+                    step(3, NSLocalizedString("Grant Accessibility to agentspace-worker in System Settings", comment: ""), done: snapshot.accessibility)
+                    step(4, NSLocalizedString("Grant Screen & System Audio Recording", comment: ""), done: snapshot.screenRecording)
+                    step(5, NSLocalizedString("Return to AgentSpace", comment: ""), done: snapshot.workerOnline)
+                }
+                .padding(.top, 2)
+                Text(NSLocalizedString("After signing in with Screen Sharing, AgentSpace finishes setup automatically. After Fast User Switching, return here and click Finish setup.", comment: ""))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Text(NSLocalizedString("Use the Permissions & authorization card above. Its buttons install/start the worker when needed, then open the privacy pane inside the connected account's session.", comment: ""))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -719,6 +723,14 @@ struct SpaceDetailView: View {
                 Text(NSLocalizedString("AgentSpace never writes the TCC database. These grants are given by you, in that session, on purpose.", comment: ""))
                     .font(.caption).foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private func step(_ number: Int, _ text: String, done: Bool) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: done ? "checkmark.circle.fill" : "\(number).circle")
+                .foregroundStyle(done ? Color.green : Color.secondary)
+            Text(text).font(.callout)
         }
     }
 
@@ -833,19 +845,6 @@ struct SpaceDetailView: View {
             // AgentSpace-owned setup. Both used to live in the toolbar's gear
             // menu, which repeated this card.
             HStack(spacing: 8) {
-                let canReuseExistingDesktop = snapshot.backend == .headless
-                    && snapshot.graphicalSession == true
-                Button(canReuseExistingDesktop
-                       ? NSLocalizedString("Use Existing Desktop", comment: "")
-                       : NSLocalizedString("Start Agent", comment: "")) {
-                    if let space = model.selected?.space { model.startWorker(space) }
-                }
-                .disabled((snapshot.workerOnline && !canReuseExistingDesktop)
-                    || model.updatingWorker != nil)
-                .help(Text(canReuseExistingDesktop
-                    ? "Stops this account's headless Worker and reuses its existing Aqua desktop without another login."
-                    : "Starts this account's Worker in its existing Aqua session, or in the headless backend when no desktop session exists."))
-
                 Button(NSLocalizedString("Stop Agent", comment: "")) {
                     if let space = model.selected?.space { model.stopWorker(space) }
                 }

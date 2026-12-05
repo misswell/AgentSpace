@@ -700,7 +700,6 @@
 "Open macOS Sign-In" = "Open macOS Sign-In";
 "In the system window, enter %@ and that account's password." = "In the system window, enter %@ and that account's password.";
 "If asked, choose Log In to your own desktop. Choose Standard screen sharing. Finish any first-login setup in that window." = "If asked, choose Log In to your own desktop. Choose Standard screen sharing. Finish any first-login setup in that window.";
-"If macOS asks, choose Log In to your own desktop. Keep High Performance and one virtual display selected. Finish any first-login setup in that window." = "If macOS asks, choose Log In to your own desktop. Keep High Performance and one virtual display selected. Finish any first-login setup in that window.";
 "AgentSpace will detect the desktop and start the worker automatically." = "AgentSpace will detect the desktop and start the worker automatically.";
 "This account is no longer an attached standard user. Refresh the account list." = "This account is no longer an attached standard user. Refresh the account list.";
 "The macOS Screen Sharing app could not be found." = "The macOS Screen Sharing app could not be found.";
@@ -856,71 +855,3 @@
 "Nothing is listening in this account yet. Start the service in the agent's desktop and the port appears here within seconds." = "Nothing is listening in this account yet. Start the service in the agent's desktop and the port appears here within seconds.";
 "Listening Ports" = "Listening Ports";
 "TCP ports this account's own processes are listening on, refreshed automatically. Every account on this Mac shares one loopback, so the main system already reaches each of them at 127.0.0.1 with the same port number — no mapping needed." = "TCP ports this account's own processes are listening on, refreshed automatically. Every account on this Mac shares one loopback, so the main system already reaches each of them at 127.0.0.1 with the same port number — no mapping needed.";
-
-"Click Done to return to AgentSpace. Close the Screen Sharing window when you no longer need it." = "Click Done to return to AgentSpace. Close the Screen Sharing window when you no longer need it.";
-"After sign-in, the Screen Sharing connection stays open when you close this panel." = "After sign-in, the Screen Sharing connection stays open when you close this panel.";
-
-"Loopback IPv4 addresses (lo0)" = "Loopback IPv4 addresses (lo0)";
-"No IPv4 addresses found on lo0." = "No IPv4 addresses found on lo0.";
-"Could not read lo0 addresses." = "Could not read lo0 addresses.";
-"The scan cannot determine who added an address. No addresses are changed." = "The scan cannot determine who added an address. No addresses are changed.";
-"System Compatibility" = "System Compatibility";
-"Last checked" = "Last checked";
-"Agent desktop" = "Agent desktop";
-"Session found" = "Session found";
-"Console user" = "Console user";
-"VPN connections" = "VPN connections";
-"Network interfaces" = "Network interfaces";
-"Default routes" = "Default routes";
-"DNS" = "DNS";
-"VPN connections that stopped" = "VPN connections that stopped";
-"Reconnect the affected VPN in its app. To investigate the stop reason, check that app’s log or macOS Console." = "Reconnect the affected VPN in its app. To investigate the stop reason, check that app’s log or macOS Console.";
-"Sign in to an agent using Screen Sharing to compare network and session state before and after sign-in." = "Sign in to an agent using Screen Sharing to compare network and session state before and after sign-in.";
-"Unchanged" = "Unchanged";
-"Changed" = "Changed";
-"Could not read" = "Could not read";
-"Start Agent" = "Start Agent";
-"Starts this account's Worker in its existing Aqua session, or in the headless backend when no desktop session exists." = "Starts this account's Worker in its existing Aqua session, or in the headless backend when no desktop session exists.";
-"Stops this account's headless Worker and reuses its existing Aqua desktop without another login." = "Stops this account's headless Worker and reuses its existing Aqua desktop without another login.";
-
-"Open %@ from your main account without Fast User Switching." = "Open %@ from your main account without Fast User Switching.";
-"AgentSpace uses a high-performance virtual display. macOS still owns login and password entry." = "AgentSpace uses a high-performance virtual display. macOS still owns login and password entry.";
-"Preparing the agent desktop…" = "Preparing the agent desktop…";
-"Sign in to the agent account using macOS, switch back to your main account, then try again." = "Sign in to the agent account using macOS, switch back to your main account, then try again.";
-"The agent desktop is not ready yet. Sign in using macOS, switch back to your main account, then try again." = "The agent desktop is not ready yet. Sign in using macOS, switch back to your main account, then try again.";
-"The existing agent desktop is ready." = "The existing agent desktop is ready.";
-"Open Agent Desktop" = "Open Agent Desktop";
-"Use Existing Desktop" = "Use Existing Desktop";
-"Connect to this desktop" = "Connect to this desktop";
-"Open the agent desktop to see the permission panes above." = "Open the agent desktop to see the permission panes above.";
-"You do not need to find AgentSpace in %@. The permission entry is agentspace-worker. Connect below, then open the agent desktop to approve each permission." = "You do not need to find AgentSpace in %@. The permission entry is agentspace-worker. Connect below, then open the agent desktop to approve each permission.";
-"Open the agent desktop to approve the permissions below." = "Open the agent desktop to approve the permissions below.";
-"Open the agent desktop to approve the permissions above." = "Open the agent desktop to approve the permissions above.";
-
-// Native Aqua and headless execution
-"Aqua desktop" = "Aqua desktop";
-"Headless runtime" = "Headless runtime";
-"Headless running" = "Headless running";
-"Runtime" = "Runtime";
-"Session phase" = "Session phase";
-"The headless runtime is running without a macOS desktop. CLI, MCP and command execution work now. Accessibility, Screen Recording and desktop input require an Aqua login for this account." = "The headless runtime is running without a macOS desktop. CLI, MCP and command execution work now. Accessibility, Screen Recording and desktop input require an Aqua login for this account.";
-"The account has no Aqua session. AgentSpace is deliberately not creating one; background execution stays available until you sign in through macOS." = "The account has no Aqua session. AgentSpace is deliberately not creating one; background execution stays available until you sign in through macOS.";
-
-// Existing-desktop safety
-"Existing desktop" = "Existing desktop";
-"Check existing desktop" = "Check existing desktop";
-"Check whether this account already has a desktop." = "Check whether this account already has a desktop.";
-"AgentSpace only opens an existing desktop. It will never sign in another user or use your desktop." = "AgentSpace only opens an existing desktop. It will never sign in another user or use your desktop.";
-"Desktop permissions require an existing login. You can start background commands without these permissions." = "Desktop permissions require an existing login. You can start background commands without these permissions.";
-"Uses an existing desktop when available. Otherwise, commands run in the background without signing in." = "Uses an existing desktop when available. Otherwise, commands run in the background without signing in.";
-"Unlock the agent account in macOS. This viewer resumes when its desktop is ready." = "Unlock the agent account in macOS. This viewer resumes when its desktop is ready.";
-"Open an existing agent desktop to compare the host session and network before and after the request." = "Open an existing agent desktop to compare the host session and network before and after the request.";
-"This account has no desktop session. Start Agent can run commands without signing in. A desktop requires an existing macOS login. A new login can interrupt VPNs and other apps." = "This account has no desktop session. Start Agent can run commands without signing in. A desktop requires an existing macOS login. A new login can interrupt VPNs and other apps.";
-"This desktop is locked. Unlock the agent account in macOS, then check again. Background commands do not require an unlocked desktop." = "This desktop is locked. Unlock the agent account in macOS, then check again. Background commands do not require an unlocked desktop.";
-"The existing desktop is still starting. Check again shortly." = "The existing desktop is still starting. Check again shortly.";
-"AgentSpace could not put macOS's record of the console user back on this account. Software that relies on that record, OpenVPN Connect among others, may refuse to connect here until this account signs in at the console again or the Mac restarts." = "AgentSpace could not put macOS's record of the console user back on this account. Software that relies on that record, OpenVPN Connect among others, may refuse to connect here until this account signs in at the console again or the Mac restarts.";
-"This account's desktop has no display right now, so there is nothing to show. Open Desktop again: Apple's Screen Sharing window reconnects without a new login and gives the desktop one." = "This account's desktop has no display right now, so there is nothing to show. Open Desktop again: Apple's Screen Sharing window reconnects without a new login and gives the desktop one.";
-"The agent desktop's display went away with Apple's Screen Sharing window, so there is nothing to show. Open Desktop again to bring it back without signing in again." = "The agent desktop's display went away with Apple's Screen Sharing window, so there is nothing to show. Open Desktop again to bring it back without signing in again.";
-"macOS keeps its record of the console user on the agent account after an agent signs in, and does not allow other software to change it. Software that relies on that record, OpenVPN Connect among others, may refuse to connect here until this account signs in at the console again or the Mac restarts." = "macOS keeps its record of the console user on the agent account after an agent signs in, and does not allow other software to change it. Software that relies on that record, OpenVPN Connect among others, may refuse to connect here until this account signs in at the console again or the Mac restarts.";
-"OpenVPN Connect refuses while this record names another account. Sign this account in at the console (or restart) before connecting the VPN." = "OpenVPN Connect refuses while this record names another account. Sign this account in at the console (or restart) before connecting the VPN.";
-"The agent desktop is not sending a picture. Its display may have gone with the Screen Sharing window; open the desktop again." = "The agent desktop is not sending a picture. Its display may have gone with the Screen Sharing window; open the desktop again.";

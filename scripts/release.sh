@@ -62,8 +62,6 @@ LAYER4_HANDLES=(
   agentViewerSignInDoor
   openAgentPermissionGuide
   openAgentSystemSignIn
-  startNativeAgentButton
-  connectExistingAgentDesktop
   permissionGuideSignIn
   agentClipboardBridgeValue
   agentConnectionsValue

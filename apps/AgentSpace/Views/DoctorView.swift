@@ -4,7 +4,8 @@ import AgentSpaceCore
 /// `agentspace doctor`, rendered — plan §38.
 ///
 /// The checks themselves come from `AgentSpaceCore.Doctor`, the same type the CLI
-/// uses. The GUI also shows a read-only inventory of lo0 IPv4 addresses.
+/// uses. The GUI does not have its own diagnostics, so the two cannot disagree
+/// about whether the machine is ready.
 struct DoctorView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -12,12 +13,6 @@ struct DoctorView: View {
     /// The exported bundle is the same redacted text the CLI's
     /// `agentspace diagnostics` produces — one collector, two surfaces (§49).
     @State private var exportedPath: String?
-    @State private var loopbackAddresses: [IPv4Address]?
-
-    private func runChecks() {
-        loopbackAddresses = LoopbackAliasCleaner.loopbackIPv4Addresses()
-        model.runDoctor()
-    }
 
     private func exportDiagnostics() {
         let panel = NSSavePanel()
@@ -37,7 +32,7 @@ struct DoctorView: View {
                 Text("Diagnostics").font(.headline)
                 Spacer()
                 Button {
-                    runChecks()
+                    model.runDoctor()
                 } label: {
                     Label("Re-run", systemImage: "arrow.clockwise")
                 }
@@ -57,29 +52,10 @@ struct DoctorView: View {
             if let report = model.doctorReport {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Loopback IPv4 addresses (lo0)").font(.callout.weight(.medium))
-                            if let addresses = loopbackAddresses {
-                                if addresses.isEmpty {
-                                    Text("No IPv4 addresses found on lo0.")
-                                } else {
-                                    Text(addresses.map(\.description).joined(separator: ", "))
-                                        .textSelection(.enabled)
-                                }
-                            } else {
-                                Text("Could not read lo0 addresses.")
-                            }
-                            Text("The scan cannot determine who added an address. No addresses are changed.")
-                                .foregroundStyle(.secondary)
-                        }
-                        .font(.callout)
-                        .padding(12)
-                        Divider()
                         ForEach(Array(report.checks.enumerated()), id: \.offset) { _, check in
                             CheckRow(check: check)
                             Divider()
-                        }
-                    }
+                        }                    }
                 }
                 Divider()
                 HStack {
@@ -102,7 +78,7 @@ struct DoctorView: View {
             }
         }
         .frame(width: 620, height: 520)
-        .onAppear { runChecks() }
+        .onAppear { model.runDoctor() }
     }
 
     private func summary(_ report: Doctor.Report) -> String {

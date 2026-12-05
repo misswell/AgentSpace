@@ -12,17 +12,9 @@ struct SpaceSnapshot: Identifiable, Equatable {
     var space: AgentAccount
     var workerOnline: Bool = false
     var workerPID: Int?
-    /// Which backend answered. `nil` means a Worker from before the mode field
-    /// existed, and must retain the old GUI-only interpretation.
-    var backend: WorkerMode?
     var sessionVerdict: String?
     var desktopReady: Bool?
     var desktopLocked = false
-    /// The worker's own reasons the desktop is not drivable (`locked`, `dock`,
-    /// `display`, …). `display` is the one the viewer acts on: a session with no
-    /// display has nothing to show and nothing to capture (§416).
-    var desktopGaps: [String] = []
-    var hasDisplay: Bool { !desktopGaps.contains("display") }
     var acceptsInput: Bool = false
     var screenRecording: Bool = false
     var accessibility: Bool = false
@@ -48,20 +40,13 @@ struct SpaceSnapshot: Identifiable, Equatable {
     /// Set when the last refresh failed, so the detail view can explain why
     /// rather than just looking empty.
     var problem: AgentSpaceError?
-    /// The privileged helper's answer to "does this account have a desktop
-    /// session", filled in on the offline path only. `nil` when it could not
-    /// answer, and then the process lookup in `effectiveState` stands (§411).
-    var graphicalSession: Bool? = nil
     var lastRefreshed: Date?
 
     var id: UUID { space.id }
 
     var displayState: SpaceState { desktopLocked ? .needsLogin : effectiveState }
     var statusDisplayName: String {
-        if backend == .headless {
-            return NSLocalizedString("Headless running", comment: "")
-        }
-        return desktopLocked ? NSLocalizedString("Locked", comment: "") : effectiveState.displayName
+        desktopLocked ? NSLocalizedString("Locked", comment: "") : effectiveState.displayName
     }
 
     /// The state to *show*, which is not always the state that was stored. A
@@ -72,33 +57,15 @@ struct SpaceSnapshot: Identifiable, Equatable {
     /// and the tests cannot disagree. The session lookup runs only on the
     /// offline path — the one case where it changes the answer — so a healthy
     /// refresh pays for none of it (§53: idle ≈ 0% CPU).
-    ///
-    /// The helper is asked first because a logout leaves every cheaper signal
-    /// wrong: measured 2026-12-04 (§411), an account whose logout `loginwindow`
-    /// had completed still owned 25 system daemons eleven minutes later, so
-    /// "this uid owns a process" went on reading Sleeping. When the helper
-    /// cannot answer, the process lookup is kept rather than guessed at.
     var effectiveState: SpaceState {
         SpaceState.effective(
             stored: space.state,
             workerOnline: workerOnline,
             sessionVerdict: sessionVerdict,
-            permissionProblem: backend == .headless ? nil : problem?.code,
+            permissionProblem: problem?.code,
             hasGraphicalSession: workerOnline
                 ? nil
-                : graphicalSession ?? SystemSessions.hasLiveProcesses(uid: space.uid),
-            backend: backend)
-    }
-
-    var sessionPhase: AgentSessionPhase {
-        AgentSessionState.phase(
-            workerOnline: workerOnline,
-            backend: backend,
-            sessionVerdict: sessionVerdict,
-            desktopReady: desktopReady,
-            desktopLocked: desktopLocked,
-            graphicalSession: graphicalSession,
-            hasProblem: problem != nil && problem?.code != .workerOffline)
+                : SystemSessions.hasLiveProcesses(uid: space.uid))
     }
 
     var isRefusalExpected: Bool {
@@ -107,18 +74,20 @@ struct SpaceSnapshot: Identifiable, Equatable {
 }
 
 extension SpaceSnapshot {
-    /// Keep the existing-desktop check available on both permission surfaces.
-    /// Never offer to control the physical console.
+    /// Whether a surface may offer the Screen Sharing door for this account.
+    ///
+    /// Every state except one: an account whose session *is* the physical
+    /// console has no other desktop to open, and `AccountLogin.permits` refuses
+    /// it. The door used to be hidden by `!workerOnline || desktopLocked`, which
+    /// is the opposite mistake — it disappeared exactly when the account was
+    /// usable, which is when a person mid-authorization needs to look at that
+    /// session again.
     var offersSignInDoor: Bool { effectiveState != .console }
 
     /// Offline or locked, signing in is the action that unblocks everything the
     /// card offers, so the door is that card's prominent button. Otherwise it is
     /// a way to keep eyes on the other session while approving.
-    var signInDoorIsUrgent: Bool {
-        (backend == .headless && graphicalSession != true)
-            || !workerOnline
-            || desktopLocked
-    }
+    var signInDoorIsUrgent: Bool { !workerOnline || desktopLocked }
 }
 
 /// The GUI's bridge to the core, and the only place the app touches the worker.
@@ -238,13 +207,6 @@ final class SpaceService {
             snapshot.problem = AgentSpaceError(
                 code: .workerOffline,
                 message: "no worker is answering for '\(space.name)': \(error)")
-            // `reload()` builds snapshots on the main actor and deliberately asks
-            // the helper nothing — an uninstalled one would cost a connection
-            // wait on every window open. The status loop asks from its own task a
-            // tick later; this snapshot keeps the process lookup's answer.
-            if !Thread.isMainThread {
-                snapshot.graphicalSession = Self.desktopSession(of: space)
-            }
             return snapshot
         }
 
@@ -258,18 +220,16 @@ final class SpaceService {
         if let result = response.result {
             snapshot.workerOnline = true
             snapshot.workerPID = result["workerPid"]?.intValue
-            snapshot.backend = result["backend"]?.stringValue.flatMap(WorkerMode.init(rawValue:))
             snapshot.sessionVerdict = result["session"]?["verdict"]?.stringValue
             snapshot.desktopReady = result["desktop"]?["ready"]?.boolValue
-            snapshot.desktopGaps = result["desktop"]?["missing"]?.arrayValue?.compactMap(\.stringValue) ?? []
-            snapshot.desktopLocked = snapshot.desktopGaps.contains("locked")
+            snapshot.desktopLocked = result["desktop"]?["missing"]?.arrayValue?.contains(.string("locked")) ?? false
             snapshot.acceptsInput = result["acceptsInput"]?.boolValue ?? false
             snapshot.screenRecording = result["screenRecording"]?.boolValue ?? false
             snapshot.accessibility = result["accessibility"]?.boolValue ?? false
             snapshot.fileAccess = result["fileAccess"]?.boolValue
             snapshot.clipboardBridge = result["clipboard"]?["bridge"]?.boolValue
             snapshot.clipboardFiles = result["clipboard"]?["files"]?.boolValue
-            if snapshot.backend != .headless, let display = result["display"] {
+            if let display = result["display"] {
                 snapshot.display = DisplayGeometry(
                     width: display["width"]?.intValue ?? 0,
                     height: display["height"]?.intValue ?? 0,
@@ -277,7 +237,7 @@ final class SpaceService {
                     pixelHeight: display["pixelHeight"]?.intValue ?? 0,
                     scale: display["scale"]?.intValue ?? 1)
             }
-            if snapshot.backend != .headless, let retina = result["retinaDisplay"],
+            if let retina = result["retinaDisplay"],
                let id = retina["id"]?.intValue, id >= 0, id <= Int(UInt32.max),
                let originX = retina["originX"]?.doubleValue,
                let originY = retina["originY"]?.doubleValue,
@@ -299,41 +259,8 @@ final class SpaceService {
                 snapshot.resources = Self.usage(from: resources)
             }
             snapshot.lastRefreshed = Date()
-            // A GUI login can finish while the system-domain headless Worker
-            // already owns the socket. Ask the helper so the account page can
-            // offer the existing Aqua session and swap through the normal typed
-            // start path instead of asking the person to sign in again.
-            if snapshot.backend == .headless, !Thread.isMainThread {
-                snapshot.graphicalSession = Self.desktopSession(of: space)
-            }
         }
         return snapshot
-    }
-
-    /// The helper's answers, kept briefly so an idle app does not run a
-    /// `launchctl print` on every tick.
-    private static let desktopSessionAnswers = DesktopSessionAnswers()
-
-    /// Whether the privileged helper says `space` has a desktop session — the
-    /// one answer that survives a logout (`LaunchdDomain`), asked at most once
-    /// per `DesktopSessionAnswers.lifetime` per account, because each answer is
-    /// a `launchctl print` in the root helper and the status loop ticks every
-    /// three seconds.
-    ///
-    /// `nil` means the helper could not answer: absent, stale, or refused by
-    /// launchd in a way that is not a statement about the account. The caller
-    /// then keeps the process lookup's answer instead of this one.
-    static func desktopSession(of space: AgentAccount) -> Bool? {
-        desktopSessionAnswers.answer(for: space.id) {
-            let request = HelperRequest(operation: .sessionInfo, spaceID: space.id,
-                username: space.username, mainUser: NSUserName(),
-                runtimeRoot: space.runtimeRoot ?? RuntimePaths.root, uid: space.uid)
-            switch AccountLogin.probe(try? HelperClient.call(request, timeout: 5), for: space) {
-            case .graphicalSession: return true
-            case .noSession: return false
-            case .unusable: return nil
-            }
-        }
     }
 
     /// A screenshot of the Space's own desktop.

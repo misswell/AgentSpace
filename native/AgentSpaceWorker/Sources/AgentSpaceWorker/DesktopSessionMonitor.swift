@@ -50,17 +50,7 @@ final class DesktopSessionMonitor {
             // Absent while unlocked — measured: the key is simply not in the
             // dictionary for a background session, which is why this is
             // `?? false` and not a three-valued answer.
-            screenLocked: locked,
-            activeDisplayCount: Self.activeDisplayCount())
-    }
-
-    /// The session's own active displays. A window server with no display is a
-    /// session whose desktop cannot be shown or captured — the state a closed
-    /// Screen Sharing virtual display leaves behind (§416).
-    private static func activeDisplayCount() -> Int? {
-        var count: UInt32 = 0
-        guard CGGetActiveDisplayList(0, nil, &count) == .success else { return nil }
-        return Int(count)
+            screenLocked: locked)
     }
 
     func readiness() -> DesktopReadiness {

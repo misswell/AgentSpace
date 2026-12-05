@@ -262,6 +262,7 @@ struct AgentSpaceApp: App {
                 .environmentObject(apiRuntime)
                 .task {
                     apiRuntime.start()
+                    LoopbackAliasCleaner.cleanOnce()
                 }
                 .frame(minWidth: 860, minHeight: 560)
         }
@@ -321,6 +322,7 @@ struct AgentSpaceApp: App {
                 .environmentObject(apiRuntime)
                 .task {
                     apiRuntime.start()
+                    LoopbackAliasCleaner.cleanOnce()
                 }
         }
     }
@@ -512,10 +514,6 @@ struct SettingsView: View {
             VirtualNetworkSettingsView()
                 .tabItem { Label("Virtual Network", systemImage: "network") }
                 .tag("network")
-
-            SystemCompatibilityView()
-                .tabItem { Label("System Compatibility", systemImage: "stethoscope") }
-                .tag("systemCompatibility")
 
             // Declared last: `scripts/gui-verify.sh` finds the Advanced tab as the
             // fourth toolbar button, so the tab order is a gate contract.

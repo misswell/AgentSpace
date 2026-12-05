@@ -251,11 +251,11 @@ final class SessionIdleLockTests: XCTestCase {
     func testTheRealInstallationGuardIsTheResolvedRootNotAnAbsentVariable() throws {
         let worker = try source("native/AgentSpaceWorker/Sources/AgentSpaceWorker/main.swift")
         XCTAssertTrue(
-            worker.contains("if mode == .nativeAqua, paths.root == RuntimePaths.root {"),
-            "the idle-lock step must be Aqua-only, exempt for a temporary root, and run for the production one")
+            worker.contains("if paths.root == RuntimePaths.root {"),
+            "the idle-lock step must be exempt for a temporary root and run for the production one")
         XCTAssertTrue(
-            worker.contains("if mode == .nativeAqua, paths.root == RuntimePaths.root, desktopReadiness.isReady {"),
-            "the permission-asking step must use the same Aqua-only resolved-root test")
+            worker.contains("if paths.root == RuntimePaths.root, desktopReadiness.isReady {"),
+            "the permission-asking step must use the same resolved-root test")
         XCTAssertFalse(
             worker.contains("rootOverride == nil"),
             "absence of AGENTSPACE_ROOT does not mean a test harness: launchd sets it on the installed worker")

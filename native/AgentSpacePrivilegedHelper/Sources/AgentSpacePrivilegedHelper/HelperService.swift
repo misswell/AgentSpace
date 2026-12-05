@@ -1,5 +1,4 @@
 import Foundation
-import SystemConfiguration
 import AgentSpaceCore
 
 /// The privileged helper's typed operations, implemented. V3 actively uses
@@ -134,13 +133,28 @@ final class HelperService: NSObject, HelperXPCProtocol {
         case .stopWorker:             return workerControl(request, start: false)
         case .logoutSession:          return legacySessionMutation(request)
         case .sessionInfo:            return sessionInfo(request)
-        case .restoreConsoleUserRecord:
-            return restoreConsoleUserRecord(request, from: pid)
-        case .addLoopbackAlias, .removeLoopbackAlias:
+        case .addLoopbackAlias:       return loopbackAlias(request, add: true)
+        case .removeLoopbackAlias:    return loopbackAlias(request, add: false)
+        }
+    }
+
+    /// `addLoopbackAlias` / `removeLoopbackAlias`: one address on `lo0`, by
+    /// ioctl, never by shell. Validation already confined the address to
+    /// 127.100.0.0/16; the caller verifies the after-state through getifaddrs
+    /// rather than trusting this reply, which is the pattern §269 taught.
+    private func loopbackAlias(_ request: HelperRequest, add: Bool) -> HelperResponse {
+        let address = request.address ?? ""
+        let outcome = LoopbackAliasRunner.apply(address: address, add: add)
+        if let failure = outcome {
+            log.error("loopbackAlias \(add ? "add" : "remove") \(address): \(failure)")
             return HelperResponse(id: request.id, error: AgentSpaceError(
                 code: .helperRejected,
-                message: "\(request.operation.rawValue) is unavailable: loopback alias management has been retired"))
+                message: "could not \(add ? "add" : "remove") \(address) on lo0: \(failure)"))
         }
+        return HelperResponse(id: request.id, result: .obj([
+            "address": .string(address),
+            "added": .bool(add),
+        ]))
     }
 
     // MARK: - Operations
@@ -323,21 +337,6 @@ final class HelperService: NSObject, HelperXPCProtocol {
                 }
             }
 
-            // Install the boot-time daemon last. Every operation above can
-            // fail; none of those failures may leave behind a plist that would
-            // start an unreviewed Worker after the next reboot.
-            let headless: HeadlessBackend.Installation?
-            if request.allowHeadless == true {
-                headless = try HeadlessBackend.install(
-                    spaceID: spaceID,
-                    username: username,
-                    homeDirectory: home,
-                    workerPath: HelperCommand.workerExecutionPath,
-                    runtimeRoot: runtimeRoot)
-            } else {
-                headless = nil
-            }
-
             log.info("installed worker for \(username) at \(installedWorker)")
             return HelperResponse(id: request.id, result: .obj([
                 "username": .string(username),
@@ -345,7 +344,6 @@ final class HelperService: NSObject, HelperXPCProtocol {
                 "versionedWorkerPath": .string(installedWorker),
                 "launchAgentPath": .string(plistURL.path),
                 "canonicalLaunchAgentPath": .string(canonicalPlist),
-                "headlessLaunchDaemonPath": headless.map { .string($0.plistPath) } ?? .null,
                 "label": .string(HelperCommand.workerLabel(spaceID: spaceID)),
                 "runtimeDirectory": .string(runtimeDirectory),
             ]))
@@ -372,17 +370,8 @@ final class HelperService: NSObject, HelperXPCProtocol {
             ?? "/Users/\(username)"
         let launchAgents = "\(home)/Library/LaunchAgents"
         let label = HelperCommand.workerLabel(spaceID: spaceID)
-        let headless = HeadlessBackend.descriptor(spaceID: spaceID)
 
         do {
-            let headlessRemoved: Bool
-            do {
-                headlessRemoved = try HeadlessBackend.uninstall(headless)
-            } catch {
-                return HelperResponse(id: request.id, error: AgentSpaceError(
-                    code: .helperRejected,
-                    message: "could not remove the headless worker: \(error.localizedDescription)"))
-            }
             let stopped = CommandRunner.run(
                 [HelperCommand.launchctl, "bootout", "gui/\(uidValue)/\(label)"], timeout: 30)
             let absent = stopped.standardError.localizedCaseInsensitiveContains("not found")
@@ -395,9 +384,6 @@ final class HelperService: NSObject, HelperXPCProtocol {
                 ])
             }
             var removed: [String] = []
-            if headlessRemoved {
-                removed.append(headless.plistPath)
-            }
             let canonicalPlist = HelperCommand.canonicalWorkerLaunchAgentPath(spaceID: spaceID)
             try refuseSymbolicLink(at: canonicalPlist)
             if FileManager.default.fileExists(atPath: canonicalPlist) {
@@ -631,71 +617,64 @@ final class HelperService: NSObject, HelperXPCProtocol {
         }
     }
 
+    /// Terminate any of this account's worker processes still serving after the
+    /// launchd bootout. Narrow by construction: the account's own uid and a
+    /// command line under one of this helper's own worker paths, both parsed by
+    /// `HelperCommand.unmanagedWorkerPids` so the tests read the same rule.
+    private func terminateUnmanagedWorkerProcesses(uid: uid_t) {
+        let listed = CommandRunner.run(["/bin/ps", "-axo", "pid=,uid=,command="], timeout: 30)
+        let prefixes = [HelperCommand.workerExecutionPath, HelperCommand.workerInstallRoot + "/"]
+        let pids = HelperCommand.unmanagedWorkerPids(listed.standardOutput, uid: uid,
+                                                     executionPathPrefixes: prefixes)
+        guard !pids.isEmpty else { return }
+        for pid in pids { kill(pid, SIGTERM) }
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline, pids.contains(where: { kill($0, 0) == 0 }) {
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        for pid in pids where kill(pid, 0) == 0 {
+            kill(pid, SIGKILL)
+        }
+        log.info("terminated \(pids.count) unmanaged worker process(es) of uid \(uid)")
+    }
+
     private func workerControl(_ request: HelperRequest, start: Bool) -> HelperResponse {
         guard let username = request.username, let spaceID = request.spaceID else {
             return HelperResponse(id: request.id, error: AgentSpaceError(code: .helperRejected, message: "this operation needs a username and a space ID"))
         }
-        guard let runtimeRoot = request.runtimeRoot else {
-            return HelperResponse(id: request.id, error: AgentSpaceError(
-                code: .helperRejected, message: "this operation needs the runtime root"))
-        }
-        _ = runtimeRoot
         guard let uidValue = uid(of: username) ?? attachmentRecord(for: request)?.uid ?? request.uid else {
             return HelperResponse(id: request.id, error: AgentSpaceError(
                 code: .helperRejected, message: "could not resolve the attached account uid"))
         }
         let label = HelperCommand.workerLabel(spaceID: spaceID)
-        let guiDomain = "gui/\(uidValue)/\(label)"
-        let headless = HeadlessBackend.descriptor(spaceID: spaceID)
+        let domain = "gui/\(uidValue)/\(label)"
 
+        let result: CommandRunner.Result
         if start {
+            let plist = HelperCommand.canonicalWorkerLaunchAgentPath(spaceID: spaceID)
             do {
-                let plist = HelperCommand.canonicalWorkerLaunchAgentPath(spaceID: spaceID)
                 try refuseSymbolicLink(at: plist)
                 try requireRootOwnedRegularFile(plist)
 
-                // Waiting cannot create a session, but it can finish one. A
-                // remote login answers 125 until its domain is ready (§390), and
-                // an account that has signed out keeps answering 125 while its
-                // daemons exit (§411), so that status alone is asked through the
-                // window before it is believed; 112 is final at once. An
+                // Waiting cannot create a session. When the account has no GUI
+                // domain at all, answer now instead of spending the retry
+                // window below on a status that will not change. An
                 // unreadable probe is not evidence of absence, so it falls
                 // through to the bootstrap itself.
-                let probe = runWithLaunchdRetries(
-                    [HelperCommand.launchctl, "print", "gui/\(uidValue)"],
-                    retryable: { $0 == LaunchdDomain.unsupportedActionExitCode })
+                let probe = CommandRunner.run(
+                    [HelperCommand.launchctl, "print", "gui/\(uidValue)"], timeout: 30)
                 let verdict = LaunchdDomain.verdict(
                     exitCode: probe.exitCode,
                     output: probe.standardOutput,
                     errorOutput: probe.standardError)
-                switch WorkerStartDecision.decide(
-                    allowHeadless: request.allowHeadless == true,
-                    aqua: verdict) {
-                case .headless:
-                    log.info("startWorker: gui/\(uidValue) is absent; starting headless backend")
-                    try HeadlessBackend.start(headless)
-                    return HelperResponse(id: request.id, result: .obj([
-                        "label": .string(label),
-                        "domain": .string("system/\(label)"),
-                        "backend": .string(WorkerMode.headless.rawValue),
-                        "started": .bool(true),
-                    ]))
-                case .needsLogin:
-                    log.info("startWorker: gui/\(uidValue) is absent; headless is not enabled by this caller")
+                if verdict == .absent {
+                    log.info("startWorker: gui/\(uidValue) has no login domain")
                     return HelperResponse(id: request.id, error: AgentSpaceError(
                         code: .sessionNotReady,
                         message: "\(username) has no desktop session yet, so its worker was not started",
                         recoverable: true))
-                case .nativeAqua:
-                    break
                 }
 
-                // A background headless Worker may be serving this account
-                // while its Aqua login finishes. Stop only this exact job before
-                // the GUI Worker takes the shared runtime.
-                if FileManager.default.fileExists(atPath: headless.plistPath) {
-                    try HeadlessBackend.stop(headless)
-                }
                 let commands = HelperCommand.workerReloadCommands(
                     uid: uidValue, spaceID: spaceID, plistPath: plist)
                 let bootedOut = CommandRunner.run(commands.bootout, timeout: 60)
@@ -705,7 +684,15 @@ final class HelperService: NSObject, HelperXPCProtocol {
                 // authoritative next operation. If a live job could not be
                 // removed, bootstrap fails rather than starting stale state.
 
-                let bootstrapped = runWithLaunchdRetries(commands.bootstrap, onRetry: {
+                // After the bootout, any worker process still serving this
+                // account is running outside launchd — and it holds the runtime
+                // lock that a fresh worker needs, so the bootstrap below would
+                // start a process that dies without replacing it. Terminate the
+                // residue before the swap; the fresh kickstart is the only thing
+                // that may answer afterwards.
+                terminateUnmanagedWorkerProcesses(uid: uidValue)
+
+                let bootstrapped = runWithLaunchdRetries(commands.bootstrap) {
                     // A refusal can be launchd still holding the previous
                     // registration — the label (17) or a half-removed job
                     // (125). Ask for that removal again before repeating the
@@ -713,7 +700,7 @@ final class HelperService: NSObject, HelperXPCProtocol {
                     // an immediate 112 and costs nothing.
                     let again = CommandRunner.run(commands.bootout, timeout: 60)
                     log.info("\(again.displayCommand) → exit \(again.exitCode)")
-                })
+                }
                 guard bootstrapped.ok else {
                     if LaunchdDomain.isTransientStatus(bootstrapped.exitCode) {
                         return HelperResponse(id: request.id, error: AgentSpaceError(
@@ -728,57 +715,34 @@ final class HelperService: NSObject, HelperXPCProtocol {
                     ])
                 }
 
-                let result = runWithLaunchdRetries(commands.kickstart)
-                guard result.ok else {
-                    if LaunchdDomain.isTransientStatus(result.exitCode) {
-                        return HelperResponse(id: request.id, error: AgentSpaceError(
-                            code: .sessionNotReady,
-                            message: "\(username)'s desktop session is still starting and did not start its worker yet (launchd exit \(result.exitCode))",
-                            recoverable: true))
-                    }
-                    return HelperResponse(id: request.id, error: AgentSpaceError(
-                        code: .helperRejected,
-                        message: "start failed: \(result.standardError.isEmpty ? "exit \(result.exitCode)" : result.standardError)"))
-                }
-                return HelperResponse(id: request.id, result: .obj([
-                    "label": .string(label),
-                    "domain": .string(guiDomain),
-                    "backend": .string(WorkerMode.nativeAqua.rawValue),
-                    "started": .bool(true),
-                ]))
+                result = runWithLaunchdRetries(commands.kickstart)
             } catch {
                 return HelperResponse(id: request.id, error: AgentSpaceError(
                     code: .helperRejected,
                     message: "start failed: \(error.localizedDescription)"))
             }
         } else {
-            do {
-                if FileManager.default.fileExists(atPath: headless.plistPath) {
-                    try HeadlessBackend.stop(headless)
-                }
-            } catch {
-                return HelperResponse(id: request.id, error: AgentSpaceError(
-                    code: .helperRejected,
-                    message: "could not stop the headless worker: \(error.localizedDescription)"))
-            }
-            let result = CommandRunner.run(
-                [HelperCommand.launchctl, "bootout", guiDomain], timeout: 60)
+            result = CommandRunner.run(
+                [HelperCommand.launchctl, "bootout", domain], timeout: 60)
             log.info("\(result.displayCommand) → exit \(result.exitCode)")
-            guard result.ok || LaunchdDomain.isTransientStatus(result.exitCode) else {
-                return HelperResponse(id: request.id, error: AgentSpaceError(
-                    code: .helperRejected,
-                    message: "stop failed: \(result.standardError.isEmpty ? "exit \(result.exitCode)" : result.standardError)"))
-            }
-            return HelperResponse(id: request.id, result: .obj([
-                "label": .string(label),
-                "domain": .string(guiDomain),
-                "backendsStopped": .array([
-                    .string(WorkerMode.nativeAqua.rawValue),
-                    .string(WorkerMode.headless.rawValue),
-                ]),
-                "started": .bool(false),
-            ]))
         }
+
+        guard result.ok else {
+            if start, LaunchdDomain.isTransientStatus(result.exitCode) {
+                return HelperResponse(id: request.id, error: AgentSpaceError(
+                    code: .sessionNotReady,
+                    message: "\(username)'s desktop session is still starting and did not start its worker yet (launchd exit \(result.exitCode))",
+                    recoverable: true))
+            }
+            return HelperResponse(id: request.id, error: AgentSpaceError(
+                code: .helperRejected,
+                message: "\(start ? "start" : "stop") failed: \(result.standardError.isEmpty ? "exit \(result.exitCode)" : result.standardError)"))
+        }
+        return HelperResponse(id: request.id, result: .obj([
+            "label": .string(label),
+            "domain": .string(domain),
+            "started": .bool(start),
+        ]))
     }
 
     /// Runs one launchctl command, asking again while launchd answers with a
@@ -787,13 +751,10 @@ final class HelperService: NSObject, HelperXPCProtocol {
     /// else is returned on the first answer — a malformed plist or a refused
     /// caller will not improve by waiting.
     ///
-    /// `retryable` narrows the statuses worth waiting for; the default is every
-    /// status launchd changes by itself. `onRetry` runs before each repeated
-    /// attempt, so the bootstrap can also repeat the bootout that launchd may
-    /// not have finished.
+    /// `onRetry` runs before each repeated attempt, so the bootstrap can also
+    /// repeat the bootout that launchd may not have finished.
     private func runWithLaunchdRetries(
         _ arguments: [String],
-        retryable: (Int32) -> Bool = LaunchdDomain.isTransientStatus,
         onRetry: () -> Void = {}
     ) -> CommandRunner.Result {
         let started = Date()
@@ -801,7 +762,6 @@ final class HelperService: NSObject, HelperXPCProtocol {
         var result = CommandRunner.run(arguments, timeout: 60)
         log.info("\(result.displayCommand) → exit \(result.exitCode)")
         while !result.ok,
-              retryable(result.exitCode),
               let pause = LaunchdDomain.retryDelay(
                   exitCode: result.exitCode,
                   attempts: attempts,
@@ -830,17 +790,10 @@ final class HelperService: NSObject, HelperXPCProtocol {
         // the print. Until 2026-10-10 this sniffed for service names instead, and
         // a live macOS 27 session contains none of them: every sign-in was
         // reported as a login that had not happened (`LaunchdDomain`).
-        //
-        // One question, no wait: this answers what is true now. A 125 is
-        // reported as `absent` — a signed-out account answers it for as long as
-        // its daemons keep exiting (§411) — and a login still settling turns
-        // graphical on the caller's next question. The start path is the one
-        // that waits, because starting is one press.
         let result = CommandRunner.run([HelperCommand.launchctl, "print", "gui/\(uid)"], timeout: 30)
         let verdict = LaunchdDomain.verdict(exitCode: result.exitCode, output: result.standardOutput,
                                             errorOutput: result.standardError)
         let printedBytes = Int(result.standardOutput.utf8.count)
-        let graphical = NativeAquaBackend.graphicalSessionAvailable(verdict)
         log.info("sessionInfo gui/\(uid) → exit \(result.exitCode) "
             + "bytes=\(printedBytes) domain=\(verdict.wireValue)")
 
@@ -851,89 +804,10 @@ final class HelperService: NSObject, HelperXPCProtocol {
         return HelperResponse(id: request.id, result: .obj([
             "username": .string(username),
             "uid": .int(Int(uid)),
-            "hasGraphicalSession": .bool(graphical == true),
+            "hasGraphicalSession": .bool(verdict == .graphical),
             "sessionDomain": .string(verdict.wireValue),
             "detail": .string(verdict.detail(domain: "gui/\(uid)", bytes: printedBytes)),
         ]))
-    }
-
-    // MARK: - Console user record
-
-    /// §415. `loginwindow` writes the agent account into the console-user record
-    /// at every login, including one that leaves the human's session on the
-    /// console (`ConsoleUserRecord`). This puts the record back on the asking
-    /// account. Two facts gate it and both are read, not assumed: the asking
-    /// process runs as the account it names, and the record's own per-session
-    /// flag puts that account on the console. Anything else is answered, not
-    /// written. Nothing here switches a session, touches a display or looks at
-    /// a password.
-    private func restoreConsoleUserRecord(_ request: HelperRequest, from pid: pid_t) -> HelperResponse {
-        guard let mainUser = request.mainUser, let requesterUID = uid(of: mainUser) else {
-            return HelperResponse(id: request.id, error: AgentSpaceError(
-                code: .helperRejected, message: "restoreConsoleUserRecord requires the main user"))
-        }
-        guard let peerUID = effectiveUID(of: pid) else {
-            return HelperResponse(id: request.id, error: AgentSpaceError(
-                code: .unauthorized, message: "the asking process could not be identified"))
-        }
-        guard peerUID == requesterUID else {
-            log.error("refusing restoreConsoleUserRecord: pid \(pid) runs as uid \(peerUID), not as \(mainUser) (uid \(requesterUID))")
-            return HelperResponse(id: request.id, error: AgentSpaceError(
-                code: .unauthorized, message: "only \(mainUser)'s own processes may put the console-user record on \(mainUser)"))
-        }
-        guard let store = SCDynamicStoreCreate(nil, "AgentSpace.helper.consoleUserRecord" as CFString, nil, nil) else {
-            return HelperResponse(id: request.id, error: AgentSpaceError(
-                code: .helperRejected, message: "the System Configuration dynamic store could not be opened (SCError \(SCError()))"))
-        }
-        let key = ConsoleUserRecord.storeKey as CFString
-        func recordedUID() -> uid_t? {
-            (SCDynamicStoreCopyValue(store, key) as? [String: Any]).flatMap(ConsoleUserRecord.recordedUID(of:))
-        }
-        guard let record = SCDynamicStoreCopyValue(store, key) as? [String: Any] else {
-            return HelperResponse(id: request.id, error: AgentSpaceError(
-                code: .helperRejected, message: "the console-user record could not be read (SCError \(SCError()))"))
-        }
-        func answer(restored: Bool, previousUID: uid_t?, scError: Int? = nil, detail: String) -> HelperResponse {
-            HelperResponse(id: request.id, result: .obj([
-                "mainUser": .string(mainUser),
-                "restored": .bool(restored),
-                "recordedUID": recordedUID().map { .int(Int($0)) } ?? .null,
-                "previousUID": previousUID.map { .int(Int($0)) } ?? .null,
-                "scError": scError.map { .int($0) } ?? .null,
-                "detail": .string(detail),
-            ]))
-        }
-        guard let correction = ConsoleUserRecord.correction(of: record, requesterUID: requesterUID) else {
-            let recorded = ConsoleUserRecord.recordedUID(of: record).map(String.init) ?? "none"
-            let onConsole = ConsoleUserRecord.consoleSession(of: record).map { "\($0.name) (uid \($0.uid))" } ?? "no account"
-            return answer(restored: false, previousUID: ConsoleUserRecord.recordedUID(of: record),
-                          detail: "the record names uid \(recorded) and the console session belongs to \(onConsole); nothing to correct")
-        }
-        guard SCDynamicStoreSetValue(store, key, ConsoleUserRecord.applying(correction, to: record) as CFDictionary) else {
-            // A refusal is an answer, not a broken request: macOS 27 answers
-            // kSCStatusAccessError here because this key is write-protected, and
-            // the caller has to be able to tell that from a transient failure.
-            let status = SCError()
-            log.error("restoreConsoleUserRecord for \(mainUser): configd refused the write (SCError \(status))")
-            return answer(restored: false, previousUID: correction.recordedUID, scError: Int(status),
-                          detail: "configd refused to update the console-user record (SCError \(status))")
-        }
-        let restored = recordedUID() == requesterUID
-        log.info("restoreConsoleUserRecord for \(mainUser) (uid \(requesterUID)): the record named uid "
-            + "\(correction.recordedUID.map(String.init) ?? "none"); it now "
-            + (restored ? "names the asking account again" : "differs from it"))
-        return answer(restored: restored, previousUID: correction.recordedUID, detail: restored
-            ? "the record names \(mainUser) again"
-            : "the write was accepted but the record still differs")
-    }
-
-    /// The effective uid of a process, from the kernel's own table.
-    private func effectiveUID(of pid: pid_t) -> uid_t? {
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-        var info = kinfo_proc()
-        var size = MemoryLayout<kinfo_proc>.stride
-        guard sysctl(&mib, UInt32(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
-        return info.kp_eproc.e_ucred.cr_uid
     }
 
     private func attachmentPath(root: String, spaceID: UUID) -> String {

@@ -133,7 +133,6 @@ final class AppModel: ObservableObject {
     /// sheet at a time (§269) — a request raised earlier would be swallowed.
     @Published var permissionGuideRequest: UUID?
     @Published private(set) var doctorReport: Doctor.Report?
-    @Published var systemCompatibilityReport: (account: String, time: Date, report: SystemCompatibilityMonitor.Report)?
     /// Which AI clients can actually launch this install's MCP service (§384).
     /// Measured on the status tick, because a person who runs
     /// `agentspace integrate <client> --install` in a terminal should see the
@@ -171,13 +170,6 @@ final class AppModel: ObservableObject {
     private var automaticWorkerUpdatePolicy = AutomaticWorkerUpdatePolicy()
     private var accountDiscoveryGeneration = 0
     private var currentAccountDiscoveryGeneration = 0
-    /// §415: the system's console-user record, read on every status tick, and
-    /// when this run last asked the helper to put it right.
-    private let consoleUserReader = ConsoleUserRecord.Reader()
-    private var consoleUserRecordAsked: Date?
-    private var consoleUserRecordRefusalShown = false
-    private var consoleUserRecordUnsupported = false
-    private static let consoleUserRecordRetryInterval: TimeInterval = 60
     @Published private(set) var finishingSetup: UUID?
     @Published private(set) var openingSystemSettings: UUID?
     @Published private(set) var updatingWorker: UUID?
@@ -489,9 +481,7 @@ final class AppModel: ObservableObject {
                 // The account record knows whether a session existed: one that
                 // ended needsLogin owes a first login; one whose worker was
                 // started owes exactly one more thing — its privacy grants.
-                self.provisioning?.nextStep = account.state == .needsLogin
-                    ? .finishSetup
-                    : .authorize
+                self.provisioning?.nextStep = account.state == .needsLogin ? .finishSetup : .authorize
             }
 
             // The error goes into the overlay, not `lastError`: the wizard sheet
@@ -755,8 +745,7 @@ final class AppModel: ObservableObject {
             username: space.username,
             mainUser: mainUser,
             runtimeRoot: space.runtimeRoot ?? RuntimePaths.root,
-            uid: space.uid,
-            allowHeadless: true)
+            uid: space.uid)
         do {
             let installed = try HelperClient.call(install)
             guard installed.ok else {
@@ -780,8 +769,7 @@ final class AppModel: ObservableObject {
                 username: space.username,
                 mainUser: mainUser,
                 runtimeRoot: space.runtimeRoot ?? RuntimePaths.root,
-                uid: space.uid,
-                allowHeadless: true))
+                uid: space.uid))
             guard start.ok else {
                 // The helper waits for launchd itself; this is the answer
                 // after that wait, not a single refusal. Say which condition
@@ -860,40 +848,29 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Only called after the helper has verified the target's existing GUI domain.
+    /// Reuse the typed installation path after Apple's client has established
+    /// the target GUI domain. Login itself never changes users or launchd.
     enum AccountLoginPreparation {
-        /// The session is up but has no display to show: the virtual display
-        /// Apple's Screen Sharing window owned went away with the window.
-        case waiting(AccountLogin.Wait), noDisplay, connected, failed(String)
+        case waiting(AccountLogin.Wait), connected, failed(String)
     }
 
-    func prepareAccountAfterLogin(_ account: AgentAccount, mayStart: Bool) async -> AccountLoginPreparation {
+    func prepareAccountAfterLogin(_ account: AgentAccount) async -> AccountLoginPreparation {
         guard finishingSetup == nil, authorizingPermission == nil, updatingWorker == nil else {
             return .failed(NSLocalizedString("Another account setup operation is running. Wait for it to finish and try again.", comment: ""))
         }
         finishingSetup = account.id
-        defer { finishingSetup = nil }
+        defer { finishingSetup = nil; reload() }
         var snapshot = await Task.detached(priority: .userInitiated) {
             SpaceService().snapshot(for: account)
         }.value
-        // A slow startup must not restart the same Worker on every poll.
-        if mayStart && (!snapshot.workerOnline || snapshot.backend == .headless) {
-            guard !Task.isCancelled else { return .waiting(.workerOffline) }
+        // Unlocking an existing desktop must not reinstall its healthy worker.
+        if !snapshot.workerOnline {
             let outcome = await finishPendingSetupOutcome(for: account)
             if let error = outcome.error { return .failed(presented(for: error, space: account).message) }
             snapshot = await Task.detached(priority: .userInitiated) {
                 SpaceService().snapshot(for: outcome.account ?? account)
             }.value
         }
-        if let index = snapshots.firstIndex(where: { $0.id == account.id && $0.space.uid == account.uid }) {
-            snapshot.resources = snapshots[index].resources
-            snapshots[index] = snapshot
-        }
-        if snapshot.backend == .headless { return .waiting(.noSession) }
-        // A session whose display has gone cannot be shown or captured. Only a
-        // fresh Screen Sharing connection gives it one again, so this is told
-        // apart from "still coming up" rather than retried as a wait (§416).
-        if snapshot.workerOnline, !snapshot.hasDisplay { return .noDisplay }
         if snapshot.workerOnline, let verdict = snapshot.sessionVerdict, verdict != "usable" {
             return .failed(NSLocalizedString("The agent desktop is not yet available in the background. Finish signing in as the agent, then try again. The main desktop will not be used.", comment: ""))
         }
@@ -901,16 +878,6 @@ final class AppModel: ObservableObject {
                                            sessionVerdict: snapshot.sessionVerdict,
                                            desktopReady: snapshot.desktopReady,
                                            desktopLocked: snapshot.desktopLocked) else {
-            // The login that just finished handed the console-user record to
-            // the agent account (§415). Ask now rather than at the next tick:
-            // unstructured, so a slow helper delays no viewer.
-            let reader = consoleUserReader
-            Task { [weak self] in
-                let correction = await Task.detached(priority: .utility) {
-                    ConsoleUserRecordKeeper.correction(reader)
-                }.value
-                await self?.reconcileConsoleUserRecord(correction)
-            }
             return .connected
         }
         return .waiting(wait)
@@ -936,26 +903,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Install the boot job even for an offline account upgraded from Aqua-only.
-    func startWorker(_ space: AgentAccount) {
-        guard updatingWorker == nil, finishingSetup == nil, !isInstallingHelper else { return }
-        updatingWorker = space.id
-        Task {
-            await recheckHelper()
-            if !helperState.isReachable || helperState.isStaleBinary {
-                guard await reinstallHelperNow() else { updatingWorker = nil; return }
-            }
-            let error = await Task.detached(priority: .userInitiated) {
-                Self.installAndStartWorker(space, mainUser: NSUserName())
-            }.value
-            self.updatingWorker = nil
-            if let error {
-                self.lastError = self.presented(for: error, space: space)
-            }
-            self.reload()
-        }
-    }
-
+    /// §40's Stop Agent: stop the worker, keep the session. The effective
+    /// state goes to offline/needsLogin on the next refresh — honestly.
     func stopWorker(_ space: AgentAccount) {
         guard case .success = service.stopWorker(for: space) else { return }
         if selected?.space.id == space.id { reload() }
@@ -1131,9 +1080,7 @@ final class AppModel: ObservableObject {
               finishingSetup == nil, authorizingPermission == nil,
               authorizingCurrentPermission == nil else { return }
         let root = service.root
-        let consoleUserReader = consoleUserReader
-        let outcome: (registry: SpaceRegistry, snapshots: [SpaceSnapshot], connections: MCPClients.Summary?,
-                      consoleUser: ConsoleUserRecord.Correction?) =
+        let outcome: (registry: SpaceRegistry, snapshots: [SpaceSnapshot], connections: MCPClients.Summary?) =
             await Task.detached(priority: .utility) {
                 let service = SpaceService(root: root)
                 let registry = service.loadRegistry()
@@ -1143,7 +1090,7 @@ final class AppModel: ObservableObject {
                     MCPClients.summary(home: FileManager.default.homeDirectoryForCurrentUser.path,
                                        binaryPath: $0)
                 }
-                return (registry, snapshots, connections, ConsoleUserRecordKeeper.correction(consoleUserReader))
+                return (registry, snapshots, connections)
             }.value
         guard !Task.isCancelled else { return }
         if let connections = outcome.connections { mcpConnections = connections }
@@ -1166,53 +1113,6 @@ final class AppModel: ObservableObject {
         }
         snapshots = updated
         reconcileStates(registry: outcome.registry)
-        await reconcileConsoleUserRecord(outcome.consoleUser)
-    }
-
-    /// §415: put the system's console-user record back on this account when an
-    /// agent login moved it (`ConsoleUserRecordKeeper`). `correction` is what
-    /// the tick just read; nil means the record and the console already agree.
-    ///
-    /// A correction is worth a sentence only when it fails: while the record
-    /// names the agent account, software in this account that gates on it —
-    /// OpenVPN Connect among others — refuses to connect, and nothing on screen
-    /// would say why. A missing or outdated helper is already reported by the
-    /// helper state and is not repeated here.
-    private func reconcileConsoleUserRecord(_ correction: ConsoleUserRecord.Correction?) async {
-        guard correction != nil else {
-            consoleUserRecordAsked = nil
-            consoleUserRecordRefusalShown = false
-            return
-        }
-        // macOS 27 write-protects the record: a refusal is final, not a retry.
-        guard !consoleUserRecordUnsupported else { return }
-        // One question a minute at most: a helper that keeps refusing is not
-        // asked again on every tick.
-        if let asked = consoleUserRecordAsked, Date().timeIntervalSince(asked) < Self.consoleUserRecordRetryInterval { return }
-        consoleUserRecordAsked = Date()
-        let mainUser = NSUserName()
-        let outcome = await Task.detached(priority: .utility) {
-            ConsoleUserRecordKeeper.restore(mainUser: mainUser)
-        }.value
-        guard !Task.isCancelled else { return }
-        if case .forbidden = outcome {
-            consoleUserRecordUnsupported = true
-            guard !consoleUserRecordRefusalShown, lastError == nil else { return }
-            consoleUserRecordRefusalShown = true
-            lastError = PresentedError(
-                code: "CONSOLE_USER_RECORD",
-                message: NSLocalizedString("macOS keeps its record of the console user on the agent account after an agent signs in, and does not allow other software to change it. Software that relies on that record, OpenVPN Connect among others, may refuse to connect here until this account signs in at the console again or the Mac restarts.", comment: ""),
-                fix: NSLocalizedString("OpenVPN Connect refuses while this record names another account. Sign this account in at the console (or restart) before connecting the VPN.", comment: ""))
-            return
-        }
-        // Once per episode, however many times the helper is asked again.
-        if case .refused(let detail) = outcome, !consoleUserRecordRefusalShown, lastError == nil {
-            consoleUserRecordRefusalShown = true
-            lastError = PresentedError(
-                code: "CONSOLE_USER_RECORD",
-                message: NSLocalizedString("AgentSpace could not put macOS's record of the console user back on this account. Software that relies on that record, OpenVPN Connect among others, may refuse to connect here until this account signs in at the console again or the Mac restarts.", comment: ""),
-                fix: detail)
-        }
     }
 
     /// The loop the Settings slider configures, owned by the main window's
@@ -1249,8 +1149,7 @@ final class AppModel: ObservableObject {
                     stored: space.state,
                     workerOnline: snapshot.workerOnline,
                     accessibility: snapshot.accessibility,
-                    screenRecording: snapshot.screenRecording,
-                    backend: snapshot.backend) else { continue }
+                    screenRecording: snapshot.screenRecording) else { continue }
             reconciled.spaces[index].state = target
             changed = true
         }

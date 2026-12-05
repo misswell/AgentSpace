@@ -696,7 +696,6 @@
 "Open macOS Sign-In" = "打开 macOS 登录窗口";
 "In the system window, enter %@ and that account's password." = "在系统窗口中输入 %@ 和该账号的密码。";
 "If asked, choose Log In to your own desktop. Choose Standard screen sharing. Finish any first-login setup in that window." = "若系统询问，请选择登录自己的桌面，并选择标准屏幕共享。在该窗口中完成首次登录设置。";
-"If macOS asks, choose Log In to your own desktop. Keep High Performance and one virtual display selected. Finish any first-login setup in that window." = "若 macOS 询问，请选择登录自己的桌面，并保持“高性能”和一块虚拟显示器。在该窗口中完成首次登录设置。";
 "AgentSpace will detect the desktop and start the worker automatically." = "AgentSpace 会检测桌面会话并自动启动 Worker。";
 "This account is no longer an attached standard user. Refresh the account list." = "此账号已不是连接的标准用户，请刷新账号列表。";
 "The macOS Screen Sharing app could not be found." = "未找到 macOS 屏幕共享应用。";
@@ -852,71 +851,3 @@
 "Nothing is listening in this account yet. Start the service in the agent's desktop and the port appears here within seconds." = "该账号里还没有服务在监听。在子账号桌面上启动你的服务，端口几秒内就会出现在这里。";
 "Listening Ports" = "监听端口";
 "TCP ports this account's own processes are listening on, refreshed automatically. Every account on this Mac shares one loopback, so the main system already reaches each of them at 127.0.0.1 with the same port number — no mapping needed." = "该账号自己的进程正在监听的 TCP 端口，自动刷新。这台 Mac 的所有账号共享同一回环网络，主系统用同样的端口号直接访问 127.0.0.1 即可——无需映射。";
-
-"Click Done to return to AgentSpace. Close the Screen Sharing window when you no longer need it." = "点击完成返回 AgentSpace。不再需要时请关闭屏幕共享窗口。";
-"After sign-in, the Screen Sharing connection stays open when you close this panel." = "登录成功后，关闭此面板会保留屏幕共享连接。";
-
-"Loopback IPv4 addresses (lo0)" = "回环 IPv4 地址（lo0）";
-"No IPv4 addresses found on lo0." = "lo0 上未发现 IPv4 地址。";
-"Could not read lo0 addresses." = "无法读取 lo0 地址。";
-"The scan cannot determine who added an address. No addresses are changed." = "扫描无法确定地址由谁添加，不会修改任何地址。";
-"System Compatibility" = "系统兼容性";
-"Last checked" = "上次检测";
-"Agent desktop" = "Agent 桌面";
-"Session found" = "检测到桌面会话";
-"Console user" = "系统报告的控制台用户";
-"VPN connections" = "VPN 连接";
-"Network interfaces" = "网络接口";
-"Default routes" = "默认路由";
-"DNS" = "DNS";
-"VPN connections that stopped" = "已断开的 VPN";
-"Reconnect the affected VPN in its app. To investigate the stop reason, check that app’s log or macOS Console." = "请在对应的 VPN 应用中重新连接。断开原因可在该应用的日志或 macOS「控制台」中查看。";
-"Sign in to an agent using Screen Sharing to compare network and session state before and after sign-in." = "通过「屏幕共享」登录 Agent 后，这里会显示登录前后的网络与会话变化。";
-"Unchanged" = "未变化";
-"Changed" = "已变化";
-"Could not read" = "读取失败";
-"Start Agent" = "启动 Agent";
-"Starts this account's Worker in its existing Aqua session, or in the headless backend when no desktop session exists." = "在现有 Aqua 会话中启动该账号的 Worker；没有桌面会话时则使用无界面后端。";
-"Stops this account's headless Worker and reuses its existing Aqua desktop without another login." = "停止该账号的无界面 Worker，并直接复用现有 Aqua 桌面，无需再次登录。";
-
-"Open %@ from your main account without Fast User Switching." = "从主账户直接打开 %@，不用快速用户切换。";
-"AgentSpace uses a high-performance virtual display. macOS still owns login and password entry." = "AgentSpace 使用高性能虚拟显示器；登录和密码输入仍由 macOS 负责。";
-"Preparing the agent desktop…" = "正在准备 Agent 桌面…";
-"Sign in to the agent account using macOS, switch back to your main account, then try again." = "请通过 macOS 登录 Agent 账号，切换回主账号后重试。";
-"The agent desktop is not ready yet. Sign in using macOS, switch back to your main account, then try again." = "Agent 桌面尚未就绪。请通过 macOS 登录，切换回主账号后重试。";
-"The existing agent desktop is ready." = "已有的 Agent 桌面已就绪。";
-"Open Agent Desktop" = "打开 Agent 桌面";
-"Use Existing Desktop" = "连接已登录的桌面";
-"Connect to this desktop" = "连接此桌面";
-"Open the agent desktop to see the permission panes above." = "打开 Agent 桌面以查看上面的权限设置。";
-"You do not need to find AgentSpace in %@. The permission entry is agentspace-worker. Connect below, then open the agent desktop to approve each permission." = "无需在 %@ 中寻找 AgentSpace。权限条目是 agentspace-worker。请在下方连接，然后打开 Agent 桌面并逐项授权。";
-"Open the agent desktop to approve the permissions below." = "打开 Agent 桌面以授予下方权限。";
-"Open the agent desktop to approve the permissions above." = "打开 Agent 桌面以授予上方权限。";
-
-// Native Aqua and headless execution
-"Aqua desktop" = "Aqua 桌面";
-"Headless runtime" = "无界面运行时";
-"Headless running" = "无界面运行中";
-"Runtime" = "运行时";
-"Session phase" = "会话阶段";
-"The headless runtime is running without a macOS desktop. CLI, MCP and command execution work now. Accessibility, Screen Recording and desktop input require an Aqua login for this account." = "无界面运行时正在工作，当前没有 macOS 桌面。CLI、MCP 和命令执行已可用；辅助功能、屏幕录制和桌面输入需要先通过 macOS 正常登录该账号。";
-"The account has no Aqua session. AgentSpace is deliberately not creating one; background execution stays available until you sign in through macOS." = "该账号当前没有 Aqua 会话。AgentSpace 不会自行创建登录会话；在你通过 macOS 正常登录前，后台执行会继续可用。";
-
-// Existing-desktop safety
-"Existing desktop" = "已有桌面";
-"Check existing desktop" = "检查已有桌面";
-"Check whether this account already has a desktop." = "检查这个账号是否已经有桌面。";
-"AgentSpace only opens an existing desktop. It will never sign in another user or use your desktop." = "AgentSpace 只打开已经存在的桌面，不会切换登录其他用户，也不会使用你的桌面。";
-"Desktop permissions require an existing login. You can start background commands without these permissions." = "桌面权限需要账号已经有登录会话。未授予这些权限时仍可在后台启动并执行命令。";
-"Uses an existing desktop when available. Otherwise, commands run in the background without signing in." = "有现有桌面时直接复用；没有时，命令会在后台运行，不触发登录。";
-"Unlock the agent account in macOS. This viewer resumes when its desktop is ready." = "请在 macOS 中解锁 Agent 账号。桌面就绪后，这个查看器会自动恢复。";
-"Open an existing agent desktop to compare the host session and network before and after the request." = "打开已有的 Agent 桌面，比较请求前后的宿主会话与网络状态。";
-"This account has no desktop session. Start Agent can run commands without signing in. A desktop requires an existing macOS login. A new login can interrupt VPNs and other apps." = "这个账号目前没有桌面会话。点击「启动 Agent」可以在不登录的情况下运行命令。图形桌面需要该账号先通过 macOS 正常登录；新的登录可能中断 VPN 和其他应用。";
-"This desktop is locked. Unlock the agent account in macOS, then check again. Background commands do not require an unlocked desktop." = "这个桌面已锁定。请在 macOS 中解锁 Agent 账号后重试。后台命令不需要解锁桌面。";
-"The existing desktop is still starting. Check again shortly." = "已有桌面仍在启动，请稍后再检查。";
-"AgentSpace could not put macOS's record of the console user back on this account. Software that relies on that record, OpenVPN Connect among others, may refuse to connect here until this account signs in at the console again or the Mac restarts." = "AgentSpace 无法把 macOS 的「控制台用户」记录改回本账户。依赖这条记录的软件（例如 OpenVPN Connect）在本账户可能无法连接，直到本账户在控制台重新登录或 Mac 重启。";
-"This account's desktop has no display right now, so there is nothing to show. Open Desktop again: Apple's Screen Sharing window reconnects without a new login and gives the desktop one." = "这个账户的桌面目前没有显示器，没有可显示的画面。请再点一次「Open Desktop」：Apple 的屏幕共享窗口会直接重连（不需要重新登录），为桌面重新创建一块显示器。";
-"The agent desktop's display went away with Apple's Screen Sharing window, so there is nothing to show. Open Desktop again to bring it back without signing in again." = "Agent 桌面的显示器随 Apple 的屏幕共享窗口一起消失了，现在没有画面可显示。再点一次「Open Desktop」即可恢复，不需要重新登录。";
-"macOS keeps its record of the console user on the agent account after an agent signs in, and does not allow other software to change it. Software that relies on that record, OpenVPN Connect among others, may refuse to connect here until this account signs in at the console again or the Mac restarts." = "Agent 登录后，macOS 会把「控制台用户」记录留在 Agent 账户上，并且不允许其他软件修改它。依赖这条记录的软件（例如 OpenVPN Connect）在本账户可能无法连接，直到本账户在控制台重新登录或 Mac 重启。";
-"OpenVPN Connect refuses while this record names another account. Sign this account in at the console (or restart) before connecting the VPN." = "这条记录指向别的账户时，OpenVPN Connect 会拒绝连接。请在连接 VPN 之前让本账户在控制台登录一次（或重启 Mac）。";
-"The agent desktop is not sending a picture. Its display may have gone with the Screen Sharing window; open the desktop again." = "Agent 桌面没有送出任何画面。它的显示器可能随着屏幕共享窗口消失了；请重新打开桌面。";

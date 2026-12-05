@@ -369,15 +369,14 @@ agentspace detach AgentDev                  # always keeps the user and home
 The CLI never runs `sudo`. If the helper is not installed it exits **69** and says
 so — it does not fall back to your own account.
 
-Choose **Start Agent** to reuse an existing Aqua desktop, or to run commands in
-the account's headless Worker when no desktop is signed in. AgentSpace never
-signs in another macOS user and never falls back to your own desktop. A
-graphical desktop therefore requires a normal macOS login that you initiate,
-for example with Fast User Switching. macOS or other apps may interrupt
-system-wide services such as a VPN when the console user changes. After that
-desktop exists, use **Open Desktop** and grant Accessibility and Screen
-Recording with the account page's permission buttons. AgentSpace does not read
-or store the password.
+Choose **Sign In or Unlock Agent** on the account page to sign in without switching your
+main desktop. Enable **Screen Sharing** in System Settings → General → Sharing,
+choose **Only these users** and add the agent account. In the system login window
+choose **Log In** as the agent and **Standard** sharing. Apple handles the
+password; AgentSpace detects the desktop and finishes worker setup. Close the
+temporary Screen Sharing window, then click **Done**. Grant Accessibility and
+Screen Recording using the account page's permission buttons. Fast User
+Switching remains available. AgentSpace does not read or store the password.
 
 ## Requirements
 

@@ -151,8 +151,7 @@ public struct AccountAttachService {
             username: account.username,
             mainUser: options.mainUser,
             runtimeRoot: options.root,
-            uid: account.uid,
-            allowHeadless: true))
+            uid: account.uid))
         guard installed.ok else {
             let error = installed.error ?? AgentSpaceError(code: .helperRejected, message: "the helper did not install the worker")
             steps.append(Step(name: "install worker", outcome: .failed(error.message), detail: ""))
@@ -195,8 +194,7 @@ public struct AccountAttachService {
                 username: account.username,
                 mainUser: options.mainUser,
                 runtimeRoot: options.root,
-                uid: account.uid,
-                allowHeadless: true))
+                uid: account.uid))
             steps.append(Step(
                 name: "start worker",
                 outcome: started.ok ? .done : .skipped(started.error?.message ?? "the account has no active desktop session"),
@@ -216,11 +214,7 @@ public struct AccountAttachService {
             purpose: purpose)
         if started.ok && !installDeferred {
             let online = readiness?(attached) ?? waitUntilWorkerReady(attached)
-            let backend = started.result?["backend"]?.stringValue
-                .flatMap(WorkerMode.init(rawValue:)) ?? .nativeAqua
-            attached.state = online
-                ? (backend == .headless ? .needsLogin : .ready)
-                : .offline
+            attached.state = online ? .ready : .offline
             steps.append(Step(
                 name: "verify worker",
                 outcome: online ? .done : .skipped("the worker is not answering yet; it will start at the account's next login"),
@@ -262,8 +256,7 @@ public struct AccountAttachService {
             username: account.username,
             mainUser: options.mainUser,
             runtimeRoot: options.root,
-            uid: account.uid,
-            allowHeadless: true))
+            uid: account.uid))
         guard installed.ok else {
             let error = installed.error ?? AgentSpaceError(
                 code: .helperRejected, message: "the helper did not install the worker")
@@ -294,8 +287,7 @@ public struct AccountAttachService {
             username: account.username,
             mainUser: options.mainUser,
             runtimeRoot: options.root,
-            uid: account.uid,
-            allowHeadless: true))
+            uid: account.uid))
         steps.append(Step(
             name: "start worker",
             outcome: started.ok ? .done : .skipped(
@@ -306,11 +298,7 @@ public struct AccountAttachService {
         finished.state = started.ok ? .offline : .needsLogin
         if started.ok {
             let online = readiness?(finished) ?? waitUntilWorkerReady(finished)
-            let backend = started.result?["backend"]?.stringValue
-                .flatMap(WorkerMode.init(rawValue:)) ?? .nativeAqua
-            finished.state = online
-                ? (backend == .headless ? .needsLogin : .ready)
-                : .offline
+            finished.state = online ? .ready : .offline
             steps.append(Step(
                 name: "verify worker",
                 outcome: online ? .done : .skipped(

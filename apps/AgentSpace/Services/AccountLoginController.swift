@@ -1,348 +1,262 @@
 import AppKit
+import ApplicationServices
 import AgentSpaceCore
+import CoreGraphics
 import os
 
+/// The sheet's own log line. Measured on 2026-10-09: a sign-in that had actually
+/// succeeded sat on 「正在等待 Agent 桌面…」 for minutes it could not explain, and nothing outside
+/// this process could say which of four conditions it was waiting on.
 private let loginLog = Logger(subsystem: BundleIdentifiers.logSubsystem, category: "login")
 
-/// All desktop entry points attach to a verified session. An external login
-/// client can create a new session even if a previous probe saw an existing one.
+/// What the sign-in sheet may do to the system window that carried the sign-in.
+///
+/// The window belongs to Apple's Screen Sharing app, and quitting that app ends
+/// every window it owns. So the sheet ends it only when no visible window was
+/// there before this sign-in and no second visible one appeared during it; a
+/// person's own Screen Sharing session is not AgentSpace's to close.
+enum SignInWindowPolicy {
+    /// One visible window is the one this sign-in opened; zero is the person
+    /// having closed it already. Two means a session this sign-in did not open.
+    static func closesTemporaryWindow(visibleWindowCount: Int) -> Bool {
+        visibleWindowCount <= 1
+    }
+
+    /// The window server lists five to eleven layer-0 windows for one Screen
+    /// Sharing connection: 0×0 placeholders, screen-wide 30-point strips, and
+    /// the hidden connection browser. Only a window a person could see, at a
+    /// size a connection window can have, is a session (measured 2026-10-21 in
+    /// AgentUse's session: one connection window, six to eleven layer-0 windows).
+    static func countsAsWindow(layer: Int, onScreen: Bool, alpha: Double, width: CGFloat, height: CGFloat) -> Bool {
+        layer == 0 && onScreen && alpha > 0 && width >= 200 && height >= 100
+    }
+}
+
 @MainActor
 final class AccountLoginController: ObservableObject {
-    enum Resolution: Equatable {
-        /// The session exists but has no display: the virtual display belonged to
-        /// the Screen Sharing window and left with it (§416).
-        case connected, needsLogin, locked, noDisplay, repair(String), failed(String), cancelled
-
-        var message: String {
-            switch self {
-            case .needsLogin:
-                return NSLocalizedString("This account has no desktop session. Start Agent can run commands without signing in. A desktop requires an existing macOS login. A new login can interrupt VPNs and other apps.", comment: "")
-            case .locked:
-                return NSLocalizedString("This desktop is locked. Unlock the agent account in macOS, then check again. Background commands do not require an unlocked desktop.", comment: "")
-            case .noDisplay:
-                return NSLocalizedString("This account's desktop has no display right now, so there is nothing to show. Open Desktop again: Apple's Screen Sharing window reconnects without a new login and gives the desktop one.", comment: "")
-            case .repair(let message), .failed(let message): return message
-            case .connected, .cancelled: return ""
-            }
-        }
-
-        var code: String {
-            switch self {
-            case .needsLogin: return AgentSessionPhase.needsLogin.rawValue
-            case .locked: return AgentSessionPhase.desktopLocked.rawValue
-            case .noDisplay: return "NO_DISPLAY"
-            case .repair: return "HELPER_UNAVAILABLE"
-            case .failed: return "SESSION_NOT_READY"
-            case .connected: return AgentSessionPhase.workerReady.rawValue
-            case .cancelled: return "CANCELLED"
-            }
-        }
+    enum Phase: Equatable {
+        case idle, starting, sharingDisabled, waiting, finishing, connected, failed(String)
     }
-
-    /// The explicit sign-in path still belongs to Apple's Screen Sharing
-    /// client. AgentSpace starts the loopback transport and waits for a verified
-    /// UID/desktop, but never receives the password and never selects the
-    /// controller account as a fallback.
-    enum ScreenSharingPhase: Equatable {
-        case idle, starting, sharingDisabled, waiting(AccountLogin.Wait?), finishing
-        case connected, failed(String)
-    }
-
-    @Published private(set) var result: Resolution?
-    @Published private(set) var screenSharingPhase: ScreenSharingPhase = .idle
+    @Published private(set) var phase: Phase = .idle
+    /// Why `phase == .waiting`. Set by the same poll that decides it, and only
+    /// logged when it changes.
     @Published private(set) var wait: AccountLogin.Wait?
-    @Published private(set) var usedScreenSharing = false
-    @Published private(set) var isBusy = false
+    /// True while the sheet is showing one of the failures whose fix is the
+    /// helper swap. The sheet draws 「重新安装助手…」 for exactly this state, so a
+    /// message that used to send the person to another window ends in the
+    /// button that does the work.
+    @Published private(set) var needsHelperRepair = false
     @Published private(set) var isRepairingHelper = false
+    /// Whether the temporary Screen Sharing window was asked to quit once the
+    /// desktop came up. The sheet's connected sentence depends on it, because a
+    /// window that is still there has to be closed by the person.
+    @Published private(set) var closedTemporaryWindow = false
     private var task: Task<Void, Never>?
     private var relay: ScreenSharingRelay?
-    private var watched: AccountLogin.Wait?
-    private var sinceChange = Date()
-    private var systemClientOpenedAt: Date?
-    private static let systemClientAttachGrace: TimeInterval = 5
-    /// The physical display's mode, captured before Apple's window opens and put
-    /// back when the sign-in ends (§417).
-    private var physicalDisplay: MainDisplayModeSnapshot?
-    private var screenSharingConnected: (() -> Void)?
-    private var screenSharingFailed: ((String) -> Void)?
-    private var screenSharingClosed: (() -> Void)?
     private weak var model: AppModel?
     private let account: AgentAccount
+    /// The guide context needs the window on screen to approve panes in; only
+    /// the account page's sign-in dialog ends it.
+    private let closesTemporaryWindow: Bool
+    /// How many windows the Screen Sharing app already showed before this
+    /// sign-in opened its own. Zero means nothing was there to lose — the app
+    /// may still be running from an earlier attempt with no window, which must
+    /// not block the close the way a bare process check did on 2026-10-21.
+    private var screenSharingPriorWindows = 0
+
     private static let screenSharingBundleID = "com.apple.ScreenSharing"
 
-    var needsHelperRepair: Bool {
-        if case .repair = result { return true }
-        return false
-    }
-
-    var canStartScreenSharing: Bool {
-        guard result != .connected, screenSharingPhase != .starting,
-              screenSharingPhase != .finishing, screenSharingPhase != .connected else {
-            return false
-        }
-        return true
-    }
-
-    init(account: AgentAccount, model: AppModel) {
+    init(account: AgentAccount, model: AppModel, closesTemporaryWindow: Bool = false) {
         self.account = account
         self.model = model
+        self.closesTemporaryWindow = closesTemporaryWindow
     }
 
-    private nonisolated static func inspectSession(for account: AgentAccount) async -> AccountLogin.SessionProbe {
-        await Task.detached(priority: .utility) {
-            let request = HelperRequest(operation: .sessionInfo, spaceID: account.id,
-                username: account.username, mainUser: NSUserName(),
-                runtimeRoot: account.runtimeRoot ?? RuntimePaths.root, uid: account.uid)
-            do {
-                return AccountLogin.probe(try HelperClient.call(request, timeout: 5), for: account)
-            } catch {
-                return .unusable(detail: "\(error)")
-            }
-        }.value
+    /// One edge per reason, so a wait that lasts ten minutes is one log line
+    /// rather than two hundred. `.log` and not `.info`, because the line a reader
+    /// is sent to look for must arrive: on the owner's Mac the `sign-in gave up
+    /// after 10 minutes …` error from this very sheet is in the log (08:43:11 on
+    /// 2026-10-10) while the info-level reason line from the same process, same
+    /// subsystem and same category is not there at all — not even with
+    /// `log show --info`, which does show this subsystem's info lines from the
+    /// root helper. Default level is the one both the Worker and the helper prove
+    /// reaches the log here.
+    private func setWait(_ next: AccountLogin.Wait?, detail: String? = nil) {
+        guard wait != next else { return }
+        wait = next
+        if let next {
+            let suffix = detail.map { " — \($0)" } ?? ""
+            loginLog.log("sign-in is still waiting: \(next.logLabel, privacy: .public)\(suffix, privacy: .public)")
+        } else {
+            loginLog.log("sign-in is complete: the agent desktop is ready")
+        }
     }
 
-    private nonisolated static func isEligible(_ account: AgentAccount) async -> Bool {
-        await Task.detached(priority: .userInitiated) {
-            SpaceService().loadRegistry().spaces.contains {
-                $0.id == account.id && $0.uid == account.uid && $0.username == account.username
-                    && $0.runtimeRoot == account.runtimeRoot
-            } && AccountLogin.permits(account, candidates: AccountDiscovery.discover())
-        }.value
+    /// The wait's own clock: how long it has sat in *one* state, rather than how
+    /// long it is since the click. Timed from the click, 600 seconds can expire
+    /// while a person is still at the macOS window — the measured case stayed
+    /// locked for 5 m 12 s after its Worker came online — and a login that was
+    /// succeeding gets reported as one that failed. Timed per state, ten minutes
+    /// of the same unanswered condition is a real failure and says so.
+    ///
+    /// One state is exempt, because only a person can end it: the lock screen.
+    /// How long they take is not this product's to time out. Every other state is
+    /// AgentSpace's own work, and a wait on it must end rather than spin forever.
+    private var watched: AccountLogin.Wait?
+    private var sinceChange = Date()
+
+    private func note(_ next: AccountLogin.Wait?, detail: String? = nil) {
+        if next != watched { watched = next; sinceChange = Date() }
+        setWait(next, detail: detail)
     }
 
-    static func resolve(account: AgentAccount, model: AppModel) async -> Resolution {
-        let eligible = await isEligible(account)
-        guard eligible else {
-            return .failed(NSLocalizedString("This account is no longer an attached standard user. Refresh the account list.", comment: ""))
-        }
-        await model.recheckHelper()
-        guard !Task.isCancelled else { return .cancelled }
-        if model.helperState.isStaleBinary {
-            return .repair(NSLocalizedString("The installed helper is from an earlier version of AgentSpace. Reinstall it below and allow the administrator approval, then try again.", comment: ""))
-        }
-        let before = await Task.detached(priority: .utility) { SystemCompatibilityMonitor.capture() }.value
-        let result = await checkExisting(
-            inspect: { await inspectSession(for: account) },
-            prepare: { mayStart in await model.prepareAccountAfterLogin(account, mayStart: mayStart) })
-        let after = await Task.detached(priority: .utility) { SystemCompatibilityMonitor.capture() }.value
-        model.systemCompatibilityReport = (account.displayName, Date(), .init(before: before, after: after))
-        loginLog.log("existing desktop request: \(result.code, privacy: .public)")
-        return Task.isCancelled ? .cancelled : result
+    private func stalled() -> Bool {
+        guard let watched, !watched.waitsOnAPerson else { return false }
+        return Date().timeIntervalSince(sinceChange) > 600
     }
 
-    /// The probe is fresh, never the sidebar cache or a process count. Check
-    /// again after preparation because the account may log out during startup.
-    /// A missing session never installs, stops, or restarts a background Worker.
-    static func checkExisting(
-        inspect: () async -> AccountLogin.SessionProbe,
-        prepare: (Bool) async -> AppModel.AccountLoginPreparation,
-        retry: () async -> Void = { try? await Task.sleep(nanoseconds: 1_000_000_000) }
-    ) async -> Resolution {
-        func refusal(_ probe: AccountLogin.SessionProbe) -> Resolution? {
-            switch probe {
-            case .graphicalSession: return nil
-            case .noSession: return .needsLogin
-            case .unusable(let detail):
-                loginLog.error("could not inspect the agent session: \(detail, privacy: .public)")
-                return .repair(NSLocalizedString("The privileged helper could not inspect this account. Reinstall it below, then try again.", comment: ""))
-            }
-        }
-        for attempt in 0..<30 {
-            if let denied = refusal(await inspect()) { return denied }
-            guard !Task.isCancelled else { return .cancelled }
-            let outcome = await prepare(attempt == 0)
-            guard !Task.isCancelled else { return .cancelled }
-            switch outcome {
-            case .waiting(.noSession): return .needsLogin
-            case .waiting(.desktopLocked): return .locked
-            case .noDisplay: return .noDisplay
-            case .waiting: await retry()
-            case .connected: return refusal(await inspect()) ?? .connected
-            case .failed(let message): return refusal(await inspect()) ?? .failed(message)
-            }
-        }
-        return .failed(NSLocalizedString("The existing desktop is still starting. Check again shortly.", comment: ""))
+    /// Giving up on AgentSpace's own work is rare enough to be worth a line: the
+    /// person sees the same timeout either way, but only the log says which
+    /// condition never cleared.
+    private func fail(_ message: String, stalledOn wait: AccountLogin.Wait) {
+        loginLog.error("sign-in gave up after 10 minutes in one state: \(wait.logLabel, privacy: .public)")
+        self.fail(message)
     }
 
     func start() {
-        guard !isBusy, let model else { return }
-        screenSharingPhase = .idle
-        isBusy = true
-        result = nil
-        task = Task { [weak self, account] in
-            let outcome = await DesktopViewerWindowManager.shared.openChecked(for: account, model: model)
-            guard !Task.isCancelled, let self else { return }
-            self.result = outcome
-            self.isBusy = false
-            self.task = nil
-        }
-    }
-
-    /// Explicitly create or reopen the agent's native Aqua session through
-    /// Apple's client. The URL asks macOS 14+ for a high-performance virtual
-    /// display. On this Mac that path attached to an existing background Aqua
-    /// session with `wantConsole=0` and kept the main account's per-session
-    /// console flag. VPN connectivity was disconnected during that observation,
-    /// so it remains a separate acceptance claim. If the OS cannot provide the
-    /// virtual-display path, Apple's client owns the fallback and AgentSpace
-    /// still refuses to use the main account as the agent desktop.
-    func startScreenSharing(
-        onConnected: (() -> Void)? = nil,
-        onFailure: ((String) -> Void)? = nil,
-        onClosed: (() -> Void)? = nil
-    ) {
-        guard !isBusy, !isRepairingHelper, let model else { return }
-        screenSharingConnected = onConnected
-        screenSharingFailed = onFailure
-        screenSharingClosed = onClosed
-        usedScreenSharing = true
+        guard task == nil, !isRepairingHelper else { return }
         watched = nil
         sinceChange = Date()
-        result = nil
-        wait = nil
-        screenSharingPhase = .starting
-        isBusy = true
-        task = Task { [weak self, account] in
+        needsHelperRepair = false
+        closedTemporaryWindow = false
+        phase = .starting
+        task = Task { [weak self] in
             guard let self else { return }
-            guard await Self.isEligible(account) else {
-                self.fail(NSLocalizedString("This account is no longer an attached standard user. Refresh the account list.", comment: ""))
-                return
-            }
-            await model.recheckHelper()
+            // Re-read both the registry and Directory Service at the action,
+            // rather than trusting a stale selected row or a hand-crafted URL.
+            let eligible = await Task.detached(priority: .userInitiated) {
+                let registry = SpaceService().loadRegistry()
+                return registry.spaces.contains { $0.id == self.account.id && $0.uid == self.account.uid && $0.username == self.account.username }
+                    && AccountLogin.permits(self.account, candidates: AccountDiscovery.discover())
+            }.value
             guard !Task.isCancelled else { return }
-            if model.helperState.isStaleBinary {
-                self.failRepair(NSLocalizedString("The installed helper is from an earlier version of AgentSpace. Reinstall it below and allow the administrator approval, then try again.", comment: ""))
-                return
+            guard eligible else {
+                self.fail(NSLocalizedString("This account is no longer an attached standard user. Refresh the account list.", comment: "")); return
             }
-            let initialSession = await Self.inspectSession(for: account)
+            let helperAvailable = await Task.detached(priority: .utility) {
+                (try? HelperClient.call(HelperRequest(operation: .sessionInfo,
+                    spaceID: self.account.id, username: self.account.username,
+                    mainUser: NSUserName(), runtimeRoot: self.account.runtimeRoot ?? RuntimePaths.root,
+                    uid: self.account.uid), timeout: 5).ok) == true
+            }.value
             guard !Task.isCancelled else { return }
-            if case .unusable(let detail) = initialSession {
-                loginLog.error("could not inspect the agent session: \(detail, privacy: .public)")
-                self.failRepair(NSLocalizedString("The privileged helper could not inspect this account. Reinstall it below, then try again.", comment: ""))
-                return
+            guard helperAvailable else {
+                self.needsHelperRepair = true
+                self.fail(NSLocalizedString("The privileged helper could not inspect this account. Reinstall it below, then try again.", comment: "")); return
+            }
+            // An in-app update replaces only /Applications/AgentSpace.app, so the
+            // daemon that answers this question can still be the one the previous
+            // release installed — and a fix that lives in the helper is not in the
+            // running one. Say that before the sheet spends ten minutes blaming the
+            // macOS window for AgentSpace's own stale binary.
+            if let model = self.model {
+                await model.recheckHelper()
+                guard !Task.isCancelled else { return }
+                if model.helperState.isStaleBinary {
+                    self.needsHelperRepair = true
+                    self.fail(NSLocalizedString("The installed helper is from an earlier version of AgentSpace. Reinstall it below and allow the administrator approval, then try again.", comment: ""))
+                    return
+                }
             }
             guard await ScreenSharingRelay.isAvailable() else {
-                let message = NSLocalizedString("Enable Screen Sharing in System Settings → General → Sharing. Choose Only these users and add the agent account, then try again.", comment: "")
-                self.screenSharingPhase = .sharingDisabled
-                self.isBusy = false
-                self.task = nil
-                self.relay?.stop()
-                self.relay = nil
-                self.notifyScreenSharingFailure(message)
+                if !Task.isCancelled { self.phase = .sharingDisabled; self.task = nil }
                 return
             }
             guard !Task.isCancelled else { return }
             let relay = ScreenSharingRelay()
             self.relay = relay
             do {
-                let stablePort = ScreenSharingRelay.stablePort(for: account.id)
+                let stablePort = ScreenSharingRelay.stablePort(for: self.account.id)
                 let port = try await relay.start(preferredPort: stablePort)
                 if port != stablePort {
-                    loginLog.log("virtual-desktop relay fell back to port \(port, privacy: .public), not the account's \(stablePort, privacy: .public): another local process held the remembered-password port")
+                    loginLog.log("sign-in relay fell back to port \(port, privacy: .public), not the account's \(stablePort, privacy: .public): another local process held it, so macOS cannot find the remembered password this time")
                 }
-                guard !Task.isCancelled else { return }
-                guard let url = AccountLogin.url(username: account.username, port: port, virtualDisplay: true),
+                guard !Task.isCancelled else { relay.stop(); return }
+                guard let url = AccountLogin.url(username: self.account.username, port: port),
                       let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.screenSharingBundleID) else {
-                    self.fail(NSLocalizedString("The macOS Screen Sharing app could not be found.", comment: ""))
-                    return
+                    self.fail(NSLocalizedString("The macOS Screen Sharing app could not be found.", comment: "")); return
                 }
-                // §417: the display configuration Apple's virtual display
-                // performs rewrites the physical panel's own mode. Hold what the
-                // person is looking at now; it is put back when this ends.
-                self.physicalDisplay = MainDisplayModeSnapshot.capture()
-                let beforeLogin = await Task.detached(priority: .utility) {
-                    SystemCompatibilityMonitor.capture()
-                }.value
-                guard !Task.isCancelled else { return }
+                let running = NSRunningApplication
+                    .runningApplications(withBundleIdentifier: Self.screenSharingBundleID)
+                self.screenSharingPriorWindows = running.first
+                    .map { Self.visibleWindowsOwned(by: $0.processIdentifier) } ?? 0
                 let opened: Bool = await withCheckedContinuation { continuation in
                     let configuration = NSWorkspace.OpenConfiguration()
-                    configuration.activates = true
                     NSWorkspace.shared.open([url], withApplicationAt: application, configuration: configuration) { application, error in
                         continuation.resume(returning: application != nil && error == nil)
                     }
                 }
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else { relay.stop(); return }
                 guard opened else {
-                    self.fail(NSLocalizedString("The macOS sign-in window could not be opened. Try again.", comment: ""))
-                    return
+                    self.fail(NSLocalizedString("The macOS sign-in window could not be opened. Try again.", comment: "")); return
                 }
-                self.systemClientOpenedAt = Date()
-                // Only a missing session is a wait. With a session already there
-                // the phase stays `.starting` until the first probe says what is.
-                self.note(initialSession == .noSession ? .noSession : nil)
-
-                var measuredGraphicalSession = false
-                var attemptedWorkerStart = false
+                self.phase = .waiting
                 while !Task.isCancelled {
-                    let probe = await Self.inspectSession(for: account)
+                    let account = self.account
+                    // A GUI domain, not 'any process with this uid'. SSH and a
+                    // stopped worker cannot masquerade as a successful desktop login.
+                    // The answer is kept as three outcomes rather than collapsed
+                    // to a boolean: `try?` here is what let a broken probe report
+                    // a granted login as one that never happened.
+                    let probe: AccountLogin.SessionProbe = await Task.detached(priority: .utility) {
+                        let request = HelperRequest(operation: .sessionInfo, spaceID: account.id,
+                            username: account.username, mainUser: NSUserName(),
+                            runtimeRoot: account.runtimeRoot ?? RuntimePaths.root,
+                            uid: account.uid)
+                        do {
+                            return AccountLogin.probe(try HelperClient.call(request, timeout: 5), for: account)
+                        } catch {
+                            return .unusable(detail: "\(error)")
+                        }
+                    }.value
                     guard !Task.isCancelled else { return }
                     switch probe {
                     case .unusable(let detail):
-                        self.note(.probeFailed, detail: detail)
-                        guard !self.stalled() else {
-                            self.failRepair(NSLocalizedString("AgentSpace could not confirm the agent account's desktop session. Reinstall the helper below, then try again.", comment: ""))
+                        note(.probeFailed, detail: detail)
+                        guard !stalled() else {
+                            self.needsHelperRepair = true
+                            self.fail(NSLocalizedString("AgentSpace could not confirm the agent account's desktop session. Reinstall the helper below, then try again.", comment: ""), stalledOn: .probeFailed)
                             return
                         }
                     case .noSession:
-                        self.note(.noSession)
-                        guard !self.stalled() else {
-                            self.fail(NSLocalizedString("Sign-in timed out. Close the temporary Screen Sharing window and try again.", comment: ""))
+                        note(.noSession)
+                        guard !stalled() else {
+                            self.fail(NSLocalizedString("Sign-in timed out. Close the temporary Screen Sharing window and try again.", comment: ""), stalledOn: .noSession)
                             return
                         }
                     case .graphicalSession:
-                        if !measuredGraphicalSession {
-                            measuredGraphicalSession = true
-                            let afterLogin = await Task.detached(priority: .utility) {
-                                SystemCompatibilityMonitor.capture()
-                            }.value
+                        if let model = self.model {
+                            self.phase = .finishing
+                            let outcome = await model.prepareAccountAfterLogin(account)
                             guard !Task.isCancelled else { return }
-                            model.systemCompatibilityReport = (
-                                account.displayName, Date(), .init(before: beforeLogin, after: afterLogin))
-                        }
-                        self.screenSharingPhase = .finishing
-                        let outcome = await model.prepareAccountAfterLogin(account, mayStart: !attemptedWorkerStart)
-                        attemptedWorkerStart = true
-                        guard !Task.isCancelled else { return }
-                        switch outcome {
-                        case .connected:
-                            self.restorePhysicalDisplay()
-                            self.note(nil)
-                            self.result = .connected
-                            self.screenSharingPhase = .connected
-                            self.isBusy = false
-                            self.task = nil
-                            let connected = self.screenSharingConnected
-                            self.screenSharingConnected = nil
-                            self.screenSharingFailed = nil
-                            self.relay?.finishWhenConnectionCloses(onClosed: { [weak self] in
-                                Task { @MainActor [weak self] in
-                                    guard let self else { return }
-                                    let closed = self.screenSharingClosed
-                                    self.screenSharingClosed = nil
-                                    closed?()
+                            switch outcome {
+                            case .failed(let error): self.fail(error); return
+                            case .waiting(let reason):
+                                self.phase = .waiting
+                                note(reason)
+                                guard !stalled() else {
+                                    self.fail(NSLocalizedString("Sign-in timed out. Close the temporary Screen Sharing window and try again.", comment: ""), stalledOn: reason)
+                                    return
                                 }
-                            })
-                            connected?()
-                            return
-                        case .waiting(let reason):
-                            self.screenSharingPhase = .waiting(reason)
-                            self.note(reason)
-                            guard !self.stalled() else {
-                                self.fail(NSLocalizedString("Sign-in timed out. Close the temporary Screen Sharing window and try again.", comment: ""))
+                            case .connected:
+                                self.phase = .connected
+                                note(nil)
+                                self.closeTemporarySystemWindow()
+                                // Keep the authenticated connection until the person
+                                // closes this sheet. stop() closes only our transport.
+                                self.task = nil
                                 return
                             }
-                        case .noDisplay:
-                            // The system window is open but the session it
-                            // opened has no display yet; keep waiting, bounded,
-                            // exactly like a desktop that is still starting.
-                            self.note(.desktopNotReady)
-                            guard !self.stalled() else {
-                                self.fail(NSLocalizedString("Sign-in timed out. Close the temporary Screen Sharing window and try again.", comment: ""))
-                                return
-                            }
-                        case .failed(let message):
-                            self.fail(message)
-                            return
                         }
                     }
                     try await Task.sleep(nanoseconds: 3_000_000_000)
@@ -355,117 +269,113 @@ final class AccountLoginController: ObservableObject {
         }
     }
 
+    /// Repair the helper from inside the sheet.
+    ///
+    /// This is the same awaited swap 「重新安装助手…」 runs elsewhere, including
+    /// macOS's single administrator approval. When it returns ready, the sign-in
+    /// that was blocked resumes by itself; when it does not, `helperFailure`
+    /// carries the refusal where this sheet can show it (§269: no alert presents
+    /// over a sheet).
     func repairHelper() {
         guard let model, !isRepairingHelper, !model.isInstallingHelper else { return }
         isRepairingHelper = true
-        task = Task { [weak self] in
+        Task { [weak self] in
             let repaired = await model.reinstallHelperNow(alertOnFailure: false)
-            guard !Task.isCancelled, let self else { return }
+            guard let self else { return }
             self.isRepairingHelper = false
             guard repaired else { return }
-            if self.usedScreenSharing {
-                self.startScreenSharing()
-            } else {
-                self.start()
-            }
+            self.needsHelperRepair = false
+            self.start()
         }
     }
 
-    func stop(preserveConnection: Bool = false) {
-        restorePhysicalDisplay()
+    func stop() {
         task?.cancel()
         task = nil
-        isBusy = false
-        isRepairingHelper = false
-        if preserveConnection && screenSharingPhase == .connected {
-            relay?.finishWhenConnectionCloses()
-        } else {
-            relay?.stop()
-        }
+        relay?.stop()
         relay = nil
     }
 
-    /// True while this attempt is waiting for a person who no longer has the
-    /// system window to answer in. A retained controller used to answer the
-    /// next Open Desktop click with nothing until its loop gave up — ten
-    /// minutes of `.noSession`, and never for a locked desktop — whenever the
-    /// window was closed before the account signed in (§414).
-    var systemClientAbandoned: Bool {
-        guard wait != nil, let relay, let opened = systemClientOpenedAt else { return false }
-        // The client needs a moment to launch and attach. A click inside it
-        // repeats the one that just opened the window.
-        guard Date().timeIntervalSince(opened) > Self.systemClientAttachGrace else { return false }
-        return !relay.isForwarding
-    }
-
-    private func setWait(_ next: AccountLogin.Wait?, detail: String? = nil) {
-        guard wait != next else { return }
-        wait = next
-        if let next {
-            let suffix = detail.map { " — \($0)" } ?? ""
-            loginLog.log("virtual desktop is still waiting: \(next.logLabel, privacy: .public)\(suffix, privacy: .public)")
-        } else {
-            loginLog.log("virtual desktop is ready")
+    /// Ends the temporary window the sign-in ran in.
+    ///
+    /// Closing it is safe only because a running Worker has pinned this
+    /// account's own `askForPasswordDelay` (AGENTS.md §8): measured 2026-10-10,
+    /// the last viewer going away no longer locks that desktop. The quit is
+    /// scoped to a sign-in that found no visible Screen Sharing window open, so
+    /// a session of the person's own is never ended by it.
+    private func closeTemporarySystemWindow() {
+        guard closesTemporaryWindow else { return }
+        guard screenSharingPriorWindows == 0 else {
+            // A window existed before this sign-in: a session of the person's
+            // own, or one an earlier attempt left open. Quitting the app would
+            // end what this sheet did not open.
+            loginLog.log("sign-in left the Screen Sharing app open: it already owned \(self.screenSharingPriorWindows, privacy: .public) visible windows before this sign-in")
+            return
+        }
+        guard let application = NSRunningApplication
+            .runningApplications(withBundleIdentifier: Self.screenSharingBundleID).first else {
+            // The person closed it while the worker was starting; there is
+            // nothing left to end, and the connected sentence must not ask for
+            // a window that is already gone.
+            closedTemporaryWindow = true
+            return
+        }
+        let windows = Self.visibleWindowsOwned(by: application.processIdentifier)
+        guard SignInWindowPolicy.closesTemporaryWindow(visibleWindowCount: windows) else {
+            loginLog.log("sign-in left the Screen Sharing app open: it owns \(windows, privacy: .public) visible windows")
+            return
+        }
+        let requested = application.terminate()
+        closedTemporaryWindow = requested
+        loginLog.log("sign-in ended the temporary Screen Sharing window: \(requested ? "quit requested" : "quit refused", privacy: .public)")
+        guard requested else { return }
+        // Quit is asynchronous, and the sheet's sentence may only claim what
+        // happened: if the app is still there after a breath, the person is
+        // told to close the window after all.
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard let self, !application.isTerminated else { return }
+            self.closedTemporaryWindow = false
+            loginLog.log("the Screen Sharing app is still running after the sign-in asked it to quit")
         }
     }
 
-    /// One edge per reason, so a wait that lasts ten minutes is one log line
-    /// rather than two hundred. A reason moves the phase to waiting; the end of
-    /// a wait moves nothing, because the caller says what came instead. Writing
-    /// `.finishing` for a nil wait overwrote the success that had just been
-    /// recorded: the sign-in panel went on reading 「Preparing the agent
-    /// worker…」, its Open Desktop button never appeared, and closing it stopped
-    /// the relay instead of preserving the connection (§414).
-    private func note(_ next: AccountLogin.Wait?, detail: String? = nil) {
-        if next != watched {
-            watched = next
-            sinceChange = Date()
-        }
-        setWait(next, detail: detail)
-        if let next {
-            screenSharingPhase = .waiting(next)
+    /// The windows a person could be looking at.
+    ///
+    /// AX answers first: its window list is what the app itself calls a window
+    /// (one per connection, minimized ones included), while the window server
+    /// lists five to eleven layer-0 windows for the same connection. If this
+    /// process may not read AX, the on-screen layer-0 list with a real size is
+    /// the same question, minus windows on another Space or minimized.
+    private static func visibleWindowsOwned(by pid: pid_t) -> Int {
+        if AXIsProcessTrusted(), let windows = axWindows(pid) { return windows.count }
+        guard let windows = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return 0 }
+        return windows.reduce(into: 0) { count, window in
+            guard let owner = window[kCGWindowOwnerPID as String] as? NSNumber,
+                  owner.int32Value == pid,
+                  let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue,
+                  let alpha = (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue,
+                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
+                  let width = bounds["Width"] as? CGFloat,
+                  let height = bounds["Height"] as? CGFloat,
+                  SignInWindowPolicy.countsAsWindow(
+                    layer: layer, onScreen: true, alpha: alpha, width: width, height: height) else { return }
+            count += 1
         }
     }
 
-    private func stalled() -> Bool {
-        guard let watched else { return false }
-        if watched == .desktopLocked { return false }
-        return Date().timeIntervalSince(sinceChange) > 600
-    }
-
-    /// §417: put the panel back the way the person had it. Called when the
-    /// sign-in succeeds, fails or is stopped; a display already showing that
-    /// mode costs nothing.
-    private func restorePhysicalDisplay() {
-        guard let snapshot = physicalDisplay else { return }
-        physicalDisplay = nil
-        guard !snapshot.isStillCurrent else { return }
-        let restored = snapshot.restore()
-        let now = CGDisplayCopyDisplayMode(snapshot.displayID).map { "\($0.width)x\($0.height)" } ?? "unknown"
-        loginLog.log("physical display \(restored ? "restored" : "NOT restored") to \(snapshot.signature.width)x\(snapshot.signature.height) (now \(now, privacy: .public))")
+    private static func axWindows(_ pid: pid_t) -> [AXUIElement]? {
+        let application = AXUIElementCreateApplication(pid)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            application, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return nil }
+        return windows
     }
 
     private func fail(_ message: String) {
-        restorePhysicalDisplay()
         stop()
-        result = .failed(message)
-        screenSharingPhase = .failed(message)
-        notifyScreenSharingFailure(message)
-    }
-
-    private func failRepair(_ message: String) {
-        restorePhysicalDisplay()
-        stop()
-        result = .repair(message)
-        screenSharingPhase = .failed(message)
-        notifyScreenSharingFailure(message)
-    }
-
-    private func notifyScreenSharingFailure(_ message: String) {
-        let failed = screenSharingFailed
-        screenSharingConnected = nil
-        screenSharingFailed = nil
-        screenSharingClosed = nil
-        failed?(message)
+        phase = .failed(message)
     }
 }

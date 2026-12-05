@@ -6,7 +6,11 @@ import AgentSpaceCore
 /// GUI stays in the controller account. The buttons deliberately remain in
 /// this sheet so the user never has to hunt for a second copy of the app.
 ///
-/// Embed the desktop check here because a window presents one sheet at a time.
+/// The sign-in door lives here too, inline rather than as a second sheet: a
+/// window presents one sheet at a time (§269), and the temporary Screen Sharing
+/// path stays live only while the view that opened it is on screen. Approving
+/// three grants therefore needs one visit to that session, not one switch per
+/// permission.
 struct PermissionGuideView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -67,7 +71,7 @@ struct PermissionGuideView: View {
 
     @ViewBuilder
     private func guide(_ snapshot: SpaceSnapshot) -> some View {
-        Text(String(format: NSLocalizedString("You do not need to find AgentSpace in %@. The permission entry is agentspace-worker. Connect below, then open the agent desktop to approve each permission.", comment: ""), snapshot.space.username))
+        Text(String(format: NSLocalizedString("You do not need to find AgentSpace in %@. The permission entry is agentspace-worker, a background process rather than a separate app. You also do not have to switch users: sign in below, keep that window on screen, and each pane opened from this guide appears inside it.", comment: ""), snapshot.space.username))
             .font(.callout)
             .fixedSize(horizontal: false, vertical: true)
         Text(NSLocalizedString("If no entry appears in the list, the worker has not asked yet. Pressing Open settings below asks on the worker's behalf and opens the pane in one step; the prompt then waits in the account's own session.", comment: ""))
@@ -101,7 +105,6 @@ struct PermissionGuideView: View {
                     optional: true)
             }
         }
-        .disabled(snapshot.backend == .headless || snapshot.graphicalSession == false)
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -113,7 +116,7 @@ struct PermissionGuideView: View {
         )
 
         if !snapshot.workerOnline {
-            Label(NSLocalizedString("Desktop permissions require an existing login. You can start background commands without these permissions.", comment: ""), systemImage: "person.crop.circle.badge.exclamationmark")
+            Label(NSLocalizedString("Sign in to the attached account first — the entry below does it without switching users. The worker must be running before macOS can show its permission entry.", comment: ""), systemImage: "person.crop.circle.badge.exclamationmark")
                 .font(.caption)
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
@@ -154,16 +157,16 @@ struct PermissionGuideView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(NSLocalizedString("Existing desktop", comment: ""))
+                    Text(NSLocalizedString("Approve without switching users", comment: ""))
                         .font(.callout.weight(.semibold))
-                    Text(NSLocalizedString("Check whether this account already has a desktop.", comment: ""))
+                    Text(NSLocalizedString("The window this opens is also how you see the panes above: it stays live only while this guide is open.", comment: ""))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 if !showingSignIn {
-                    Button(NSLocalizedString("Check existing desktop", comment: "")) {
+                    Button(NSLocalizedString("Sign in without switching users…", comment: "")) {
                         showingSignIn = true
                     }
                     .accessibilityIdentifier("permissionGuideSignIn")

@@ -117,18 +117,6 @@ json_flag "$STATUS" onConsole false || refuse "'$ACCOUNT' is on the console righ
   "Its desktop is the physical screen, so opening windows in it is exactly the" \
   "disturbance this gate exists to avoid. Re-run when that desktop is in the" \
   "background again."
-BACKEND="$(printf '%s' "$STATUS" | sed -n 's/.*"backend"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
-if [ "$BACKEND" = "headless" ]; then
-  refuse "'$ACCOUNT' is using the headless Worker backend" \
-    "Layer 4 must drive a real Aqua desktop. Sign in to that account through" \
-    "macOS, then run the start path so the Worker is restarted as nativeAqua."
-fi
-COMPACT_STATUS="$(printf '%s' "$STATUS" | tr -d '\n')"
-printf '%s' "$COMPACT_STATUS" |
-  grep -E '"desktop"[[:space:]]*:[[:space:]]*\{[^}]*"ready"[[:space:]]*:[[:space:]]*true' >/dev/null ||
-  refuse "'$ACCOUNT' has not reported a ready Aqua desktop" \
-    "Layer 4 needs an unlocked, finished Aqua desktop; a locked or starting" \
-    "session would make its refusal look like a UI failure."
 VERDICT="$(printf '%s' "$STATUS" | sed -n 's/.*"verdict"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
 SESSION_LINE="$(printf '%s' "$STATUS" | sed -n 's/.*"stateLabel"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
 echo "==> $ACCOUNT: worker answers, state ${SESSION_LINE:-?}, session verdict ${VERDICT:-unreadable}"

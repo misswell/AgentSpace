@@ -9,10 +9,8 @@ import AgentSpaceCore
 /// text label always accompanies it so colour is never the only signal.
 struct StatusDot: View {
     var state: SpaceState
-    var headless = false
 
     private var color: Color {
-        if headless { return .blue }
         switch state {
         case .ready, .running: return .green
         case .console: return .orange
@@ -27,9 +25,7 @@ struct StatusDot: View {
             .fill(color)
             .frame(width: 9, height: 9)
             .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 0.5))
-            .accessibilityLabel(headless
-                ? NSLocalizedString("Headless running", comment: "")
-                : state.displayName)
+            .accessibilityLabel(state.displayName)
     }
 }
 
@@ -394,7 +390,7 @@ private struct AgentCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                StatusDot(state: snapshot.displayState, headless: snapshot.backend == .headless)
+                StatusDot(state: snapshot.displayState)
                 Text(snapshot.space.displayName)
                     .font(.title3.weight(.semibold))
                     .lineLimit(1)
@@ -414,7 +410,7 @@ private struct AgentCard: View {
                     onOpenDesktop(snapshot)
                 }
                 .controlSize(.small)
-                .disabled(snapshot.effectiveState == .console)
+                .disabled(snapshot.display == nil)
                 Button(NSLocalizedString("Details", comment: "")) {
                     onSelect(snapshot.space.id)
                 }

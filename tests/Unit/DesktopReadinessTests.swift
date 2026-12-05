@@ -15,31 +15,11 @@ final class DesktopReadinessTests: XCTestCase {
         graphic: Bool? = true,
         dock: Bool = true,
         finder: Bool = true,
-        locked: Bool = false,
-        displays: Int? = 1
+        locked: Bool = false
     ) -> DesktopFacts {
         DesktopFacts(
             sessionDictionaryReadable: readable, loginDone: login, hasGraphicAccess: graphic,
-            dockRunning: dock, finderRunning: finder, screenLocked: locked,
-            activeDisplayCount: displays)
-    }
-
-    /// §416. The measured state of the agent session at 22:52 on 2026-12-05,
-    /// after the person closed Apple's Screen Sharing window: login done, Dock
-    /// and Finder running, graphic access present, unlocked — and no display at
-    /// all, because the virtual display belonged to that window. The worker
-    /// called this session ready, so the viewer opened on nothing.
-    func testASessionWhoseDisplayWentAwayIsNotReady() {
-        let readiness = DesktopReadinessCheck.evaluate(facts(displays: 0))
-        XCTAssertFalse(readiness.isReady)
-        XCTAssertEqual(readiness.gaps, [.display])
-        XCTAssertEqual(readiness.summary, "desktop not ready: this session has no display")
-    }
-
-    func testAnUnreadableDisplayCountIsNotAPass() {
-        XCTAssertEqual(DesktopReadinessCheck.evaluate(facts(displays: nil)).gaps, [.display])
-        XCTAssertTrue(DesktopReadinessCheck.evaluate(facts(displays: 2)).isReady,
-                      "two displays are a desktop, not a gap")
+            dockRunning: dock, finderRunning: finder, screenLocked: locked)
     }
 
     func testAFullyUpBackgroundSessionIsReady() {

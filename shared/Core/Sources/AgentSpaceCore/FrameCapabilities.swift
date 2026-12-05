@@ -70,32 +70,6 @@ public struct FrameHandshakeExpectation: Sendable {
     }
 }
 
-/// §418: how many connections in a row may end without delivering a single
-/// frame before the viewer gives up instead of reconnecting.
-///
-/// Measured on 2026-12-06 at 00:42: the agent session still reported a display
-/// (1512×982, `desktop ready`, no gap) after its Screen Sharing window had
-/// gone, but every capture attempt made WindowServer log
-/// `WSDisplayStreamGetDisplay: display = NULL` and delivered nothing. The
-/// viewer reconnected on its five-second backoff forever, flickering while it
-/// waited. Four silent connections — about eight seconds — is long enough for a
-/// worker restart to prove itself and short enough that a person is told what
-/// is wrong.
-public struct FrameStarvationPolicy: Equatable, Sendable {
-    public static let limit = 4
-    private var silentConnections = 0
-
-    public init() {}
-
-    /// Records how a connection ended and answers whether to stop reconnecting.
-    public mutating func record(deliveredFrames: Bool) -> Bool {
-        silentConnections = deliveredFrames ? 0 : silentConnections + 1
-        return silentConnections >= Self.limit
-    }
-
-    public var consecutiveSilentConnections: Int { silentConnections }
-}
-
 public struct FrameReconnectState: Sendable {
     public private(set) var workerInstanceID: UUID?
     public private(set) var sessionGeneration: UInt64?

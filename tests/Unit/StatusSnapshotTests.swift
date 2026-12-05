@@ -20,7 +20,6 @@ final class StatusSnapshotTests: XCTestCase {
         XCTAssertEqual(object["spaceId"] as? String, "AABBCCDD-0011-2233-4455-66778899AABB")
         XCTAssertEqual(object["spaceName"] as? String, "dev")
         XCTAssertEqual(object["verdict"] as? String, "background")
-        XCTAssertEqual(object["backend"] as? String, "nativeAqua")
         XCTAssertNotNil(object["writtenAt"])
     }
 
@@ -53,9 +52,9 @@ final class StatusSnapshotTests: XCTestCase {
             phase: .running, pid: 9, uid: 501, spaceId: space,
             spaceName: "dev", verdict: "background", at: fixedDate)
         XCTAssertEqual(first, second)
-        // Sorted keys: backend < phase < pid < spaceId < spaceName < uid < verdict < writtenAt.
+        // Sorted keys: phase < pid < spaceId < spaceName < uid < verdict < writtenAt.
         let text = String(data: first, encoding: .utf8)!
-        let keyOrder = ["backend", "phase", "pid", "spaceId", "spaceName", "uid", "verdict", "writtenAt"]
+        let keyOrder = ["phase", "pid", "spaceId", "spaceName", "uid", "verdict", "writtenAt"]
             .compactMap { key in text.range(of: "\"\(key)\"")?.lowerBound }
         XCTAssertEqual(keyOrder, keyOrder.sorted())
     }

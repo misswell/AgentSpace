@@ -39,11 +39,35 @@ final class SignInHelperRepairTests: XCTestCase {
         return String(after[..<end.upperBound]).filter { !$0.isWhitespace }
     }
 
-    func testOnlyAnUnverifiableOrStaleHelperOffersRepair() throws {
-        let controller = flat(try source("apps/AgentSpace/Services/AccountLoginController.swift"))
-        XCTAssertTrue(controller.contains("ifmodel.helperState.isStaleBinary{return.repair("))
-        XCTAssertTrue(controller.contains("case.noSession:return.needsLogin"))
-        XCTAssertTrue(controller.contains("ifcase.repair=result{returntrue}"))
+    /// The same function's body up to the *next* declaration, which is where a
+    /// long implementation's nested closures live.
+    private func region(from function: String, to next: String, in source: String) -> String {
+        guard let start = source.range(of: "func \(function)("),
+              let end = source.range(of: "func \(next)(", range: start.upperBound..<source.endIndex) else {
+            XCTFail("could not find \(function) followed by \(next)")
+            return ""
+        }
+        return flat(String(source[start.lowerBound..<end.lowerBound]))
+    }
+
+    /// Three different failures, one fact: the helper this app needs is not the
+    /// helper that is answering. Each one must arm the sheet's repair button,
+    /// because each one's fix is the same swap.
+    func testEveryHelperFailureInTheSheetArmsTheRepair() throws {
+        let controller = try source("apps/AgentSpace/Services/AccountLoginController.swift")
+        let start = region(from: "start", to: "repairHelper", in: controller)
+        XCTAssertEqual(start.components(separatedBy: "self.needsHelperRepair=true").count - 1, 3,
+                       "the unreachable helper, the stale binary and the stalled probe each need the repair button")
+        for key in [
+            "The privileged helper could not inspect this account. Reinstall it below, then try again.",
+            "The installed helper is from an earlier version of AgentSpace. Reinstall it below and allow the administrator approval, then try again.",
+            "AgentSpace could not confirm the agent account's desktop session. Reinstall the helper below, then try again.",
+        ] {
+            XCTAssertTrue(start.contains(key.filter { !$0.isWhitespace }),
+                          "a helper failure still sends the person to another window: \(key)")
+        }
+        XCTAssertFalse(start.contains("ReinstallitinDoctor"),
+                       "the old sentence pointed at Doctor; the fix now sits beside it")
     }
 
     /// The button's work is the awaited swap, and a successful swap resumes the
@@ -57,7 +81,7 @@ final class SignInHelperRepairTests: XCTestCase {
         XCTAssertTrue(repair.contains("guardrepairedelse{return}"),
                       "a refused swap must keep the sheet in its failure state")
         XCTAssertTrue(repair.contains("self.start()"),
-                      "a successful swap must retry the original connection method")
+                      "a successful swap must resume the blocked sign-in")
 
         let model = try source("apps/AgentSpace/Models/AppModel.swift")
         let swap = body(of: "reinstallHelperNow", in: model)
@@ -81,8 +105,8 @@ final class SignInHelperRepairTests: XCTestCase {
                       "the sheet's handle is its own and long enough for the shipped-bytes check")
         XCTAssertTrue(panel.contains("ifcontroller.needsHelperRepair{"),
                       "the repair button renders only for helper failures")
-        XCTAssertTrue(panel.contains("}else{ifsnapshot?.workerOnline==false{"),
-                      "normal controls stay outside the repair branch")
+        XCTAssertTrue(panel.contains("case.failed:return!controller.needsHelperRepair"),
+                      "press-again sign-in must not sit beside the repair while the helper is broken")
         XCTAssertTrue(panel.contains("HelperFailureBanner()"),
                       "a refused repair has to be visible inside the sheet")
         XCTAssertTrue(panel.contains("ProgressView(\"Reinstalling…\")"),

@@ -182,21 +182,6 @@ struct DesktopViewerView: View {
             while !Task.isCancelled {
                 if let id = spaceID ?? model.selected?.space.id {
                     await model.refreshViewerStatus(for: id)
-                    // §416: a High Performance Screen Sharing window owns the
-                    // agent's virtual display. Closing that window leaves the
-                    // session alive with no display, so this viewer has nothing
-                    // to show and its frame client would reconnect forever —
-                    // the flicker the owner saw. Say so once and close; Open
-                    // Desktop brings the display back without a new login.
-                    if let snapshot = model.snapshots.first(where: { $0.id == id }),
-                       snapshot.workerOnline, snapshot.sessionVerdict == "usable", !snapshot.hasDisplay {
-                        model.lastError = AppModel.PresentedError(
-                            code: "NO_DISPLAY",
-                            message: NSLocalizedString("The agent desktop's display went away with Apple's Screen Sharing window, so there is nothing to show. Open Desktop again to bring it back without signing in again.", comment: ""),
-                            spaceName: snapshot.space.name)
-                        DesktopViewerWindowManager.shared.close(for: id)
-                        return
-                    }
                 }
                 try? await Task.sleep(for: .seconds(3))
             }
@@ -504,7 +489,7 @@ struct DesktopViewerView: View {
                 Image(systemName: "lock.display").font(.title)
                 Text("The agent desktop is locked")
                     .font(.headline)
-                Text("Unlock the agent account in macOS. This viewer resumes when its desktop is ready.")
+                Text("The desktop is captured but not drivable: macOS locks it when the screen saver starts or a Screen Sharing session ends. Sign in again — this view resumes on its own once the desktop is ready.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -512,7 +497,7 @@ struct DesktopViewerView: View {
                 Button {
                     loginAccount = snapshot.space
                 } label: {
-                    Label("Check existing desktop", systemImage: "person.crop.circle.badge.key")
+                    Label("Sign In or Unlock Agent", systemImage: "person.crop.circle.badge.key")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!snapshot.workerOnline)

@@ -201,37 +201,35 @@ Discover standard local users → choose account → workspace → Connect
   → prepare the root-owned runtime directory and its two-user ACL
   → install the root-owned worker and that user's LaunchAgent
   → save the AgentAccount record
-  → Start Agent: reuse an existing Aqua session, or run headlessly
-  → a person may create an Aqua session through normal macOS login
+  → Sign In Agent: temporary loopback relay → Apple Screen Sharing → Log In
+    as the agent (Standard mode), or sign in through Fast User Switching
   → in that session: grant Accessibility and Screen Recording
   → switch back
   → the app sees the worker come online and flips to Ready
 ```
 
-AgentSpace does not initiate the login. It never invokes Apple Screen Sharing,
-creates a login window, or starts a graphical session. A new login can change
-the system console-user identity and interrupt unrelated services, including a
-VPN, so that action stays outside the product. AgentSpace never knows the
-account's password and uses no private framework.
+The person initiates login explicitly. Apple Screen Sharing owns authentication
+and session selection; AgentSpace never knows the account's password and uses
+no private framework. `ScreenSharingRelay` binds only 127.0.0.1 on an ephemeral
+port and forwards to the existing system Screen Sharing service on 5900. It
+never enables that service, changes its access list, records traffic, or emits
+input. Closing the login dialog cancels its task, listener and connections.
 
 Completion requires the typed helper to identify the target username/uid and
 report its graphical session, followed by the worker reporting `usable` and
 `desktop.ready=true` from that background session. A process, graphical session
 or usable worker alone is insufficient: the agent desktop may still be locked.
-Unknown readiness, locked and console sessions cannot open a viewer. A locked
-account retains an existing-desktop check even when its worker is online;
+Unknown readiness, locked and console sessions cannot complete the flow. A
+locked account retains the sign-in/unlock entry even when its worker is online;
 unlocking does not reinstall a healthy worker.
 
 ### After a reboot
 
-The AgentSpace user has no GUI session until someone logs in, so its desktop
-reads **Needs Login**. The account's system-domain headless Worker starts at
-boot and keeps `status`, `exec`, CLI and MCP work available without a desktop.
-It does not create a login session, change the console user, capture a screen
-or accept input. Use **Sign In Agent** from the main desktop, or one Fast User
-Switching login, to bring the Aqua desktop back. The explicit system login flow
-added in 0.1.72 supersedes the V1 remote-bootstrap non-goal (plan §39);
-unattended password entry remains outside AgentSpace.
+The AgentSpace user has no GUI session until someone logs in, so the Space reads
+**Needs Login**. Nothing is started behind your back. Use **Sign In Agent** from
+the main desktop, or one Fast User Switching login, to bring it back. The
+explicit system login flow added in 0.1.72 supersedes the V1 remote-bootstrap
+non-goal (plan §39); unattended password entry remains outside AgentSpace.
 
 ### Stopping
 
