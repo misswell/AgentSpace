@@ -5,8 +5,33 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/validation.md`](validation.md).
 
 Last updated: 2026-12-05 on `master`. Current public release: **0.1.112**.
-The next candidate is **0.1.113** and is not published until the connected-VPN
-real-machine gate passes.
+The next candidate is **0.1.114**; its notes say what it does not fix.
+
+## A closed Screen Sharing window leaves no display, and the record cannot be written (§416)
+
+Two facts measured on 2026-12-05, both from the owner's machine after 0.1.113 was
+installed and he opened the agent desktop through it.
+
+**The write is refused.** The §415 correction ran for real and macOS answered
+`kSCStatusAccessError` (SCError 1003) every time: the console-user record is
+write-protected on macOS 27. The attempt stopped being made; the app now reports
+it once per run and never retries (`ConsoleUserRecordWiringTests`). So 0.1.113's
+central claim is **refuted on this OS**, and the working arrangement is: agent
+desktop first, VPN second — or a VPN client that does not gate on that record.
+
+**The desktop outlives its display.** A High Performance Screen Sharing window
+owns the agent's virtual display. Closing the window left `loginwindow` and the
+worker running with no display at all, while the worker still called the session
+ready: the viewer opened on nothing, and WindowServer logged
+`WSDisplayStreamGetDisplay: display = NULL` every ~1.5 s until AgentSpace was
+quit — the flicker the owner reported (rows 1489–1490). Core now has a
+`DesktopGap.display` fact filled from `CGGetActiveDisplayList` inside the
+session; a display-less session is not ready, Open Desktop reopens Apple's client
+(which reconnects without a login and gives the session a display again), and an
+open viewer closes itself instead of reconnecting forever (row 1491).
+
+0.1.114 is the build that carries these fixes. Its gate: layers 1–3 locally,
+layer 4 not runnable (the agent desktop on this Mac is display-less right now).
 
 ## One-click native desktop launcher and 0.1.113 (§414)
 
