@@ -4,8 +4,26 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/v3-plan.md`](v3-plan.md); detailed historical evidence remains in
 [`docs/validation.md`](validation.md).
 
-Last updated: 2026-12-05 on `master`. Current public release: **0.1.114**.
-Its notes say what it does not fix.
+Last updated: 2026-12-06 on `master`. Current public release: **0.1.114**;
+0.1.115 is the build that stops the agent sign-in from rewriting the panel.
+
+## The agent sign-in rewrites the physical panel's mode (§417)
+
+Measured twice on the owner's Mac (2026-12-05 22:52, 2026-12-06 00:10): while
+`ScreensharingAgent` created and deallocated a `3840×2160` virtual display for the
+agent desktop, the built-in panel fell from `1800×1169` to `1512×982` and its mode
+list came back with 10 entries, **all 1×** — "More Space" could not be chosen
+again until the next login. Re-applying the current mode does not rebuild the
+list, and ending the agent session needs root.
+
+What does work: a `CGDisplayMode` captured before the rewrite still applies
+afterwards, even when it is no longer enumerated (measured on the degraded
+display: a captured 1512×982 object was set while absent from the list). So
+0.1.115 captures the panel's mode before `NSWorkspace` opens Apple's window and
+puts it back in `.connected`, `fail`, `failRepair` and `stop`
+(`MainDisplayModeSnapshot`, `DisplayModeGuardTests`). Recovering a machine that is
+already degraded still needs one logout or restart, because only a fresh
+WindowServer enumeration rebuilds the list.
 
 ## A closed Screen Sharing window leaves no display, and the record cannot be written (§416)
 
