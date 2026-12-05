@@ -82,8 +82,13 @@ final class ConsoleUserRecordWiringTests: XCTestCase {
 
         let reconcile = try body(of: model, from: "private func reconcileConsoleUserRecord(", to: "func runStatusPolling() async {")
         XCTAssertTrue(reconcile.contains("ConsoleUserRecordKeeper.restore(mainUser: mainUser)"))
-        XCTAssertTrue(reconcile.contains("if case .refused(let detail) = outcome, lastError == nil {"),
-                      "a refusal is said once; a missing helper is the helper state's to report")
+        let refused = try XCTUnwrap(reconcile.range(of: "if case .refused(let detail) = outcome, !consoleUserRecordRefusalShown, lastError == nil {"))
+        let shown = try XCTUnwrap(reconcile.range(of: "consoleUserRecordRefusalShown = true"))
+        XCTAssertLessThan(refused.upperBound, shown.lowerBound, "a refusal is said once per episode, not once per retry")
+        let consistent = try XCTUnwrap(reconcile.range(of: "guard correction != nil else {"))
+        XCTAssertTrue(consistent.lowerBound < refused.lowerBound
+                      && reconcile[consistent.lowerBound...].prefix(220).contains("consoleUserRecordRefusalShown = false"),
+                      "the next episode is reported again")
         XCTAssertTrue(reconcile.contains("Date().timeIntervalSince(asked) < Self.consoleUserRecordRetryInterval"),
                       "a helper that keeps refusing is not asked on every tick")
     }

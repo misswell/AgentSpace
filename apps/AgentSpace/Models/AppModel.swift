@@ -175,6 +175,7 @@ final class AppModel: ObservableObject {
     /// when this run last asked the helper to put it right.
     private let consoleUserReader = ConsoleUserRecord.Reader()
     private var consoleUserRecordAsked: Date?
+    private var consoleUserRecordRefusalShown = false
     private static let consoleUserRecordRetryInterval: TimeInterval = 60
     @Published private(set) var finishingSetup: UUID?
     @Published private(set) var openingSystemSettings: UUID?
@@ -1173,6 +1174,7 @@ final class AppModel: ObservableObject {
     private func reconcileConsoleUserRecord(_ correction: ConsoleUserRecord.Correction?) async {
         guard correction != nil else {
             consoleUserRecordAsked = nil
+            consoleUserRecordRefusalShown = false
             return
         }
         // One question a minute at most: a helper that keeps refusing is not
@@ -1184,7 +1186,9 @@ final class AppModel: ObservableObject {
             ConsoleUserRecordKeeper.restore(mainUser: mainUser)
         }.value
         guard !Task.isCancelled else { return }
-        if case .refused(let detail) = outcome, lastError == nil {
+        // Once per episode, however many times the helper is asked again.
+        if case .refused(let detail) = outcome, !consoleUserRecordRefusalShown, lastError == nil {
+            consoleUserRecordRefusalShown = true
             lastError = PresentedError(
                 code: "CONSOLE_USER_RECORD",
                 message: NSLocalizedString("AgentSpace could not put macOS's record of the console user back on this account. Software that relies on that record, OpenVPN Connect among others, may refuse to connect here until this account signs in at the console again or the Mac restarts.", comment: ""),
