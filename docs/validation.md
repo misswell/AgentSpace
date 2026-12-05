@@ -10570,3 +10570,15 @@ the display text.
 | # | Claim | Verdict | Evidence |
 |---|---|---|---|
 | 1409 | Both titles now localize; nothing else in the settings chrome is untranslated | pass (localization gate + source) | `"Virtual Network"` = 「虚拟网络」 and `"Update"` = 「更新」 added to both `en` and `zh-Hans` beside the existing `"Advanced"` cluster; `plutil -lint` OK on both; full suite **1058 tests, 7 skipped, 0 failures**. The sidebar's other entries (通用/账户/权限/性能/高级) were already keyed. The tab *order* is untouched — `gui-verify` finds the Advanced tab as the fourth toolbar button and the update tab last, both index-based contracts (the comments in `AgentSpaceApp.swift` say so), so localized titles cannot break the gates. |
+
+## 409. The code returns to v0.1.107, and 0.1.108–0.1.116 is discarded (2026-12-06)
+
+The owner's decision after 0.1.113–0.1.116 broke his own display twice and did not
+solve the VPN limit: publish a release whose code is the version from before
+2026-12-03, and drop everything after it. There were no commits between
+2026-10-25 and 2026-12-04, so that version is v0.1.107.
+
+| 1411 | The tree of this release is exactly v0.1.107, with only the version and the notes added | pass (git) | `git diff --stat v0.1.107 HEAD` reports no file differences after the rollback commit; the four version strings read `0.1.117`. The discarded range (0.1.108–0.1.116) is preserved on `backup/pre-rollback-2026-12-06` (`188abb6`) and was pushed before the rollback, so nothing is lost from history. |
+| 1412 | Layers 1–3 pass on the rolled-back tree | pending | Filled after the gate run. |
+| 1413 | 0.1.117 is signed, notarized and published | pending | Filled after the release. |
+

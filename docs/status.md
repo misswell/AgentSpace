@@ -4,7 +4,10 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/v3-plan.md`](v3-plan.md); detailed historical evidence remains in
 [`docs/validation.md`](validation.md).
 
-Last updated: 2026-10-25 on `master`. Current public release: **0.1.106**.
+Last updated: 2026-12-06 on `master`. Current public release: **0.1.116** the day
+before; this branch is v0.1.107's code plus version 0.1.117, published as a
+rollback (§409). 0.1.108–0.1.116 are preserved on
+`backup/pre-rollback-2026-12-06`.
 
 ## Added: what the memory really costs (§407)
 
