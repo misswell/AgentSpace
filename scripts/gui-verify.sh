@@ -881,6 +881,13 @@ check "the permissions card carries the sign-in door" "found" "$DOOR_CARD"
 # The press is the only way to reach the sheet, and a click on a disabled
 # SwiftUI button is a no-op, so the door is read back from inside the sheet this
 # run opened rather than assumed from the button being there.
+#
+# Both doors, since §414. 0.1.112 removed the system sign-in and this check
+# then read its presence as "unsafe"; the owner rejected that model the same day
+# — 「原来的功能不要删，你要加就加新功能，两个同时都可以用的」 — and the explicit
+# Apple Screen Sharing login came back beside the existing-desktop check. The
+# gate had not run since (locked host), so it kept the retired rule until
+# 2026-12-05, when it failed build 651 on exactly that line.
 DOOR_GUIDE="$(osascript -e "$(cat /tmp/gui-verify-lib.applescript)
 tell application \"System Events\"
 	set _p to ($PT)
@@ -893,10 +900,10 @@ tell application \"System Events\"
 	click _door
 	delay 1
 	if my findEverywhere(_p, \"connectExistingAgentDesktop\") is missing value then return \"existing desktop action missing\"
-	if my findEverywhere(_p, \"openAgentSystemSignIn\") is not missing value then return \"unsafe login action present\"
+	if my findEverywhere(_p, \"openAgentSystemSignIn\") is missing value then return \"system sign-in action missing\"
 	return \"found\"
 end tell" 2>/dev/null | tr -d '\n')"
-check "the authorization guide carries the same door inline" "found" "$DOOR_GUIDE"
+check "the authorization guide carries both doors inline" "found" "$DOOR_GUIDE"
 
 # --- report ------------------------------------------------------------------
 rm -rf "$TMPROOT" /tmp/gui-verify-lib.applescript /tmp/gui-verify-windows.txt
