@@ -65,6 +65,9 @@ final class DesktopViewerWindowManager {
                     code: "SESSION_NOT_READY",
                     message: message,
                     spaceName: space.name)
+            },
+            onClosed: { [weak self] in
+                self?.screenSharingControllers.removeValue(forKey: space.id)
             })
     }
 

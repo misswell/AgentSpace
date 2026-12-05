@@ -55,6 +55,7 @@ final class AccountLoginController: ObservableObject {
     private var sinceChange = Date()
     private var screenSharingConnected: (() -> Void)?
     private var screenSharingFailed: ((String) -> Void)?
+    private var screenSharingClosed: (() -> Void)?
     private weak var model: AppModel?
     private let account: AgentAccount
     private static let screenSharingBundleID = "com.apple.ScreenSharing"
@@ -176,11 +177,13 @@ final class AccountLoginController: ObservableObject {
     /// still refuses to use the main account as the agent desktop.
     func startScreenSharing(
         onConnected: (() -> Void)? = nil,
-        onFailure: ((String) -> Void)? = nil
+        onFailure: ((String) -> Void)? = nil,
+        onClosed: (() -> Void)? = nil
     ) {
         guard !isBusy, !isRepairingHelper, let model else { return }
         screenSharingConnected = onConnected
         screenSharingFailed = onFailure
+        screenSharingClosed = onClosed
         usedScreenSharing = true
         watched = nil
         sinceChange = Date()
@@ -293,6 +296,14 @@ final class AccountLoginController: ObservableObject {
                             let connected = self.screenSharingConnected
                             self.screenSharingConnected = nil
                             self.screenSharingFailed = nil
+                            self.relay?.finishWhenConnectionCloses(onClosed: { [weak self] in
+                                Task { @MainActor [weak self] in
+                                    guard let self else { return }
+                                    let closed = self.screenSharingClosed
+                                    self.screenSharingClosed = nil
+                                    closed?()
+                                }
+                            })
                             connected?()
                             return
                         case .waiting(let reason):
@@ -390,6 +401,7 @@ final class AccountLoginController: ObservableObject {
         let failed = screenSharingFailed
         screenSharingConnected = nil
         screenSharingFailed = nil
+        screenSharingClosed = nil
         failed?(message)
     }
 }

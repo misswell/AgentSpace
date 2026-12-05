@@ -56,6 +56,8 @@ final class SignInSafetyWiringTests: XCTestCase {
         XCTAssertTrue(viewer.contains("if result == .needsLogin || result == .locked"))
         XCTAssertTrue(viewer.contains("startScreenSharingIfNeeded(for: space, model: model)"))
         XCTAssertTrue(viewer.contains("controller.startScreenSharing("))
+        XCTAssertTrue(viewer.contains("onClosed: {"))
+        XCTAssertTrue(viewer.contains("screenSharingControllers.removeValue(forKey: space.id)"))
         XCTAssertTrue(viewer.contains("self.showVerifiedDesktop(for: space, model: model)"))
         XCTAssertTrue(viewer.contains("model.lastError = AppModel.PresentedError("))
     }

@@ -17,6 +17,7 @@ public final class ScreenSharingRelay: @unchecked Sendable {
     private var started = false
     private var stopped = false
     private var retainedWhileDraining: ScreenSharingRelay?
+    private var connectionClosed: (() -> Void)?
     private var pending: CheckedContinuation<UInt16, Error>?
     private var deadline: DispatchWorkItem?
 
@@ -123,15 +124,19 @@ public final class ScreenSharingRelay: @unchecked Sendable {
 
     /// Stop accepting new clients, but let the already established connection
     /// finish when the person closes Screen Sharing. No idle listener remains.
-    public func finishWhenConnectionCloses() {
+    public func finishWhenConnectionCloses(onClosed: (() -> Void)? = nil) {
         queue.async { [self] in
+            connectionClosed = onClosed
             listener?.stateUpdateHandler = nil
             listener?.newConnectionHandler = nil
             listener?.cancel()
             listener = nil
             stopped = true
             finish(.failure(Failure.cancelled))
-            if connections.isEmpty { close() }
+            if connections.isEmpty {
+                notifyConnectionClosed()
+                close()
+            }
             else { retainedWhileDraining = self }
         }
     }
@@ -198,7 +203,16 @@ public final class ScreenSharingRelay: @unchecked Sendable {
         pair.0.stateUpdateHandler = nil
         pair.1.stateUpdateHandler = nil
         pair.0.cancel(); pair.1.cancel()
-        if stopped && connections.isEmpty { retainedWhileDraining = nil }
+        if stopped && connections.isEmpty {
+            notifyConnectionClosed()
+            retainedWhileDraining = nil
+        }
+    }
+
+    private func notifyConnectionClosed() {
+        guard let connectionClosed else { return }
+        self.connectionClosed = nil
+        connectionClosed()
     }
 
     /// Probe only the banner. No authentication attempt, password, or UI.

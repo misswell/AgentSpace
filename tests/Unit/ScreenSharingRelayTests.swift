@@ -10,6 +10,7 @@ final class ScreenSharingRelayTests: XCTestCase {
         let server = try NWListener(using: parameters)
         let listening = expectation(description: "test service listening")
         let closed = expectation(description: "forwarded connection closed")
+        let drained = expectation(description: "relay reports its last connection closed")
         server.stateUpdateHandler = { if case .ready = $0 { listening.fulfill() } }
         server.newConnectionHandler = { connection in
             func echo() {
@@ -56,7 +57,7 @@ final class ScreenSharingRelayTests: XCTestCase {
         client.start(queue: queue)
         await fulfillment(of: [received], timeout: 10)
         XCTAssertEqual(echoed, payload)
-        relay.finishWhenConnectionCloses()
+        relay.finishWhenConnectionCloses { drained.fulfill() }
         let stillConnected = expectation(description: "existing connection remains usable")
         let followUp = Data("still connected".utf8)
         client.receive(minimumIncompleteLength: followUp.count, maximumLength: followUp.count) { data, _, _, error in
@@ -84,6 +85,7 @@ final class ScreenSharingRelayTests: XCTestCase {
         next.start(queue: queue)
         await fulfillment(of: [refused], timeout: 5)
         client.cancel()
+        await fulfillment(of: [drained], timeout: 5)
         await fulfillment(of: [closed], timeout: 5)
     }
 
