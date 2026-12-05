@@ -11,7 +11,7 @@ import AgentSpaceCore
 // print why and stop. There is no code path here that runs a GUI command
 // locally "because the background session was unavailable".
 
-let cliVersion = "0.1.111"
+let cliVersion = "0.1.112"
 
 // MARK: - Argument parsing
 
@@ -162,6 +162,24 @@ struct Emitter {
             FileHandle.standardError.write(Data("  → \(error.code.remediation)\n".utf8))
         }
         exit(exitCode)
+    }
+
+    /// A desktop request must not initiate a login or open an unavailable viewer.
+    func needsLogin() -> Never {
+        let message = "No usable independent desktop is available. Sign in to the agent account through macOS, then try again."
+        let fix = "Sign in to the agent account through macOS and ensure its Aqua Worker is running."
+        if json {
+            print(pretty(.obj([
+                "status": .string("unavailable"), "reason": .string("NEEDS_LOGIN"),
+                "ok": .bool(false), "error": .obj([
+                    "code": .string("NEEDS_LOGIN"), "message": .string(message),
+                    "recoverable": .bool(true),
+                ]), "fix": .string(fix),
+            ])))
+        } else {
+            FileHandle.standardError.write(Data("agentspace: NEEDS_LOGIN: \(message)\n  → \(fix)\n".utf8))
+        }
+        exit(1)
     }
 
     func pretty(_ value: JSONValue) -> String {
@@ -929,19 +947,45 @@ case "screenshot":
 
 
 case "desktop":
-    // §31: put a Space's Desktop Viewer in front of the user. This is
-    // deliberately a deep link into the app, not a CLI screenshot loop: the
-    // viewer is the app's §52 pull-model stream with its own lifecycle, and
-    // duplicating it here would be a second reason for the machine to keep
-    // capturing. The CLI checks that the Space exists (SPACE_NOT_FOUND, exit
-    // 66, otherwise), then hands the app the link. The worker does not need to
-    // be online for this — the app shows the offline state honestly.
     guard rest.first != nil else {
         emitter.failure(AgentSpaceError(
             code: .badRequest,
             message: "usage: agentspace open <account>"), exitCode: 64)
     }
-    let (desktopSpace, _) = resolveSpace(rest.first, root: rootOverride, emitter: emitter)
+    let (desktopSpace, connection) = resolveSpace(rest.first, root: rootOverride, emitter: emitter)
+    guard desktopSpace.uid != getuid() else { emitter.needsLogin() }
+    let workerResponse = try? connection.client.call(
+        method: Method.status, params: .obj([:]), token: connection.token, timeout: 5)
+    let workerStatus = workerResponse?.ok == true ? workerResponse?.result : nil
+    if let status = workerStatus, status["backend"]?.stringValue != WorkerMode.headless.rawValue {
+        guard status["uid"]?.intValue == Int(desktopSpace.uid) else {
+            emitter.failure(AgentSpaceError(code: .helperRejected,
+                message: "Cannot inspect the agent desktop: the Worker returned a different or missing account UID."))
+        }
+        guard status["session"]?["verdict"]?.stringValue == "usable",
+              status["desktop"]?["ready"]?.boolValue == true else {
+            emitter.needsLogin()
+        }
+    } else {
+        // A live headless Worker or an offline Worker does not prove that the
+        // Aqua session is absent. Ask the helper without starting a login.
+        let request = HelperRequest(operation: .sessionInfo, spaceID: desktopSpace.id,
+            username: desktopSpace.username, mainUser: NSUserName(),
+            runtimeRoot: desktopSpace.runtimeRoot ?? rootOverride ?? RuntimePaths.root, uid: desktopSpace.uid)
+        let probe: AccountLogin.SessionProbe
+        do {
+            probe = AccountLogin.probe(try HelperClient.call(request, timeout: 5), for: desktopSpace)
+        } catch {
+            probe = .unusable(detail: "\(error)")
+        }
+        switch probe {
+        case .graphicalSession: break
+        case .noSession: emitter.needsLogin()
+        case .unusable(let detail):
+            emitter.failure(AgentSpaceError(code: .helperUnavailable,
+                message: "Cannot inspect the agent's graphical session: \(detail)"))
+        }
+    }
     let link = AppDeepLink.url(forSpaceID: desktopSpace.id)
     let open = Process()
     open.executableURL = URL(fileURLWithPath: "/usr/bin/open")

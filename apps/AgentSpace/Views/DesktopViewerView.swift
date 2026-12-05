@@ -489,7 +489,7 @@ struct DesktopViewerView: View {
                 Image(systemName: "lock.display").font(.title)
                 Text("The agent desktop is locked")
                     .font(.headline)
-                Text("The desktop is captured but not drivable: macOS locks it when the screen saver starts or a Screen Sharing session ends. Sign in again — this view resumes on its own once the desktop is ready.")
+                Text("Unlock the agent account in macOS. This viewer resumes when its desktop is ready.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -497,7 +497,7 @@ struct DesktopViewerView: View {
                 Button {
                     loginAccount = snapshot.space
                 } label: {
-                    Label("Sign In or Unlock Agent", systemImage: "person.crop.circle.badge.key")
+                    Label("Check existing desktop", systemImage: "person.crop.circle.badge.key")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!snapshot.workerOnline)

@@ -6,11 +6,7 @@ import AgentSpaceCore
 /// GUI stays in the controller account. The buttons deliberately remain in
 /// this sheet so the user never has to hunt for a second copy of the app.
 ///
-/// The sign-in door lives here too, inline rather than as a second sheet: a
-/// window presents one sheet at a time (§269), and the temporary Screen Sharing
-/// path stays live only while the view that opened it is on screen. Approving
-/// three grants therefore needs one visit to that session, not one switch per
-/// permission.
+/// Embed the desktop check here because a window presents one sheet at a time.
 struct PermissionGuideView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -105,6 +101,7 @@ struct PermissionGuideView: View {
                     optional: true)
             }
         }
+        .disabled(snapshot.backend == .headless || snapshot.graphicalSession == false)
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -116,7 +113,7 @@ struct PermissionGuideView: View {
         )
 
         if !snapshot.workerOnline {
-            Label(NSLocalizedString("Sign in to the attached account first — the entry below does it without switching users. The worker must be running before macOS can show its permission entry.", comment: ""), systemImage: "person.crop.circle.badge.exclamationmark")
+            Label(NSLocalizedString("Desktop permissions require an existing login. You can start background commands without these permissions.", comment: ""), systemImage: "person.crop.circle.badge.exclamationmark")
                 .font(.caption)
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
@@ -157,16 +154,16 @@ struct PermissionGuideView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(NSLocalizedString("Approve without switching users", comment: ""))
+                    Text(NSLocalizedString("Existing desktop", comment: ""))
                         .font(.callout.weight(.semibold))
-                    Text(NSLocalizedString("Open the agent desktop to see the permission panes above.", comment: ""))
+                    Text(NSLocalizedString("Check whether this account already has a desktop.", comment: ""))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 if !showingSignIn {
-                    Button(NSLocalizedString("Sign in without switching users…", comment: "")) {
+                    Button(NSLocalizedString("Check existing desktop", comment: "")) {
                         showingSignIn = true
                     }
                     .accessibilityIdentifier("permissionGuideSignIn")

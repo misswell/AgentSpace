@@ -15,9 +15,11 @@ final class SignInWindowCloseTests: XCTestCase {
         XCTAssertFalse(controller.contains("closeTemporarySystemWindow"))
     }
 
-    func testClosingPanelKeepsExistingConnectionUntilItsWindowCloses() throws {
+    func testClosingPanelCancelsOnlyItsOwnCheck() throws {
         let panel = try source("apps/AgentSpace/Views/AgentSignInPanel.swift")
-        XCTAssertTrue(panel.contains("controller.stop(preserveConnection: true)"))
-        XCTAssertTrue(panel.contains("Close the Screen Sharing window when you no longer need it."))
+        XCTAssertTrue(panel.contains("controller.stop()"))
+        let controller = try source("apps/AgentSpace/Services/AccountLoginController.swift")
+        XCTAssertFalse(controller.contains("NSWorkspace"))
+        XCTAssertTrue(controller.contains("task?.cancel()"))
     }
 }

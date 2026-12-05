@@ -14,7 +14,7 @@ struct AccountLoginView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Sign In or Unlock Agent").font(.title2.bold())
+            Text("Existing desktop").font(.title2.bold())
             AgentSignInPanel(account: account, model: model) { dismiss() }
         }
         .padding(24).frame(width: 480)

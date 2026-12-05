@@ -201,26 +201,25 @@ Discover standard local users → choose account → workspace → Connect
   → prepare the root-owned runtime directory and its two-user ACL
   → install the root-owned worker and that user's LaunchAgent
   → save the AgentAccount record
-  → Sign In Agent: temporary loopback relay → Apple Screen Sharing → Log In
-    as the agent (Standard mode), or sign in through Fast User Switching
+  → Start Agent: reuse an existing Aqua session, or run headlessly
+  → a person may create an Aqua session through normal macOS login
   → in that session: grant Accessibility and Screen Recording
   → switch back
   → the app sees the worker come online and flips to Ready
 ```
 
-The person initiates login explicitly. Apple Screen Sharing owns authentication
-and session selection; AgentSpace never knows the account's password and uses
-no private framework. `ScreenSharingRelay` binds only 127.0.0.1 on an ephemeral
-port and forwards to the existing system Screen Sharing service on 5900. It
-never enables that service, changes its access list, records traffic, or emits
-input. Closing the login dialog cancels its task, listener and connections.
+AgentSpace does not initiate the login. It never invokes Apple Screen Sharing,
+creates a login window, or starts a graphical session. A new login can change
+the system console-user identity and interrupt unrelated services, including a
+VPN, so that action stays outside the product. AgentSpace never knows the
+account's password and uses no private framework.
 
 Completion requires the typed helper to identify the target username/uid and
 report its graphical session, followed by the worker reporting `usable` and
 `desktop.ready=true` from that background session. A process, graphical session
 or usable worker alone is insufficient: the agent desktop may still be locked.
-Unknown readiness, locked and console sessions cannot complete the flow. A
-locked account retains the sign-in/unlock entry even when its worker is online;
+Unknown readiness, locked and console sessions cannot open a viewer. A locked
+account retains an existing-desktop check even when its worker is online;
 unlocking does not reinstall a healthy worker.
 
 ### After a reboot

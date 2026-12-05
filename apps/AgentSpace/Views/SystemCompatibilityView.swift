@@ -12,7 +12,6 @@ struct SystemCompatibilityView: View {
                     LabeledContent("Last checked") {
                         Text(latest.time, format: .dateTime.month().day().hour().minute().second())
                     }
-                    LabeledContent("Agent desktop") { Text("Session found") }
                     changeRow("Console user", latest.report.consoleUser)
                     changeRow("VPN connections", latest.report.vpn)
                     changeRow("Network interfaces", latest.report.interfaces)
@@ -29,7 +28,7 @@ struct SystemCompatibilityView: View {
                     }
                 }
             } else {
-                Text("Sign in to an agent using Screen Sharing to compare network and session state before and after sign-in.")
+                Text("Open an existing agent desktop to compare the host session and network before and after the request.")
                     .foregroundStyle(.secondary)
             }
         }

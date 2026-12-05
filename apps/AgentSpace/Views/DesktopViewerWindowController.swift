@@ -20,8 +20,44 @@ final class DesktopViewerWindowManager {
     static let shared = DesktopViewerWindowManager()
 
     private var controllers: [UUID: DesktopViewerWindowController] = [:]
+    private var checking = Set<UUID>()
 
     func open(for space: AgentAccount, model: AppModel) {
+        Task {
+            let result = await openChecked(for: space, model: model)
+            guard result != .connected, result != .cancelled else { return }
+            var error = AppModel.PresentedError(code: result.code, message: result.message, spaceName: space.name)
+            if case .repair = result {
+                error.actionTitle = NSLocalizedString("Reinstall Helper…", comment: "")
+                error.action = { [weak model] in model?.reinstallHelper() }
+            } else if result == .needsLogin,
+                      model.snapshots.first(where: { $0.id == space.id })?.workerOnline == false {
+                error.actionTitle = NSLocalizedString("Start Agent", comment: "")
+                error.action = { [weak model] in model?.startWorker(space) }
+            }
+            model.lastError = error
+        }
+    }
+
+    /// Toolbar, cards, permission guide, locked overlay and deep links all
+    /// check before creating a viewer or raising a previously opened one.
+    func openChecked(for space: AgentAccount, model: AppModel) async -> AccountLoginController.Resolution {
+        guard checking.insert(space.id).inserted else { return .cancelled }
+        defer { checking.remove(space.id) }
+        let result = await AccountLoginController.resolve(account: space, model: model)
+        guard !Task.isCancelled else { return .cancelled }
+        switch result {
+        case .connected:
+            guard model.snapshots.contains(where: { $0.space.id == space.id && $0.space.uid == space.uid }) else {
+                return .cancelled
+            }
+            showVerifiedDesktop(for: space, model: model)
+        default: break
+        }
+        return result
+    }
+
+    private func showVerifiedDesktop(for space: AgentAccount, model: AppModel) {
         if let controller = controllers[space.id] {
             controller.show()
             return

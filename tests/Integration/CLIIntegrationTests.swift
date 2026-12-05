@@ -275,6 +275,22 @@ final class CLIIntegrationTests: XCTestCase {
 
     // MARK: - Process boundary, no live worker
 
+    func testOpenAndDesktopRefuseTheCurrentAccountWithoutLaunchingViewer() throws {
+        let cli = try harness()
+        var account = makeSpace("Current")
+        account.uid = getuid()
+        try cli.seed([account])
+        for command in ["open", "desktop"] {
+            let result = cli.run([command, "Current", "--json"])
+            XCTAssertNotEqual(result.exitCode, 0, result.output)
+            let data = try XCTUnwrap(result.stdout.data(using: .utf8))
+            let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let error = try XCTUnwrap(envelope["error"] as? [String: Any])
+            XCTAssertEqual(error["code"] as? String, "NEEDS_LOGIN")
+            XCTAssertEqual(envelope["reason"] as? String, "NEEDS_LOGIN")
+        }
+    }
+
     func testVersionReportsTheProtocolVersion() throws {
         let cli = try harness()
         let result = cli.run(["--version"])

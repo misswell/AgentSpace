@@ -864,14 +864,7 @@ esac
 # This phase's instance is left running; the EXIT trap kills it and this root is
 # removed in the report section below, same as the deep-link phase's.
 
-# --- The sign-in door on both authorization surfaces (§385) -------------------
-# The owner's report: the entry that opens the agent's own session was drawn only
-# while the worker was offline or the desktop locked, so it hid itself the moment
-# signing in worked — exactly when a person part-way through three privacy grants
-# needs it back. Asserted on the card, then inside the guide the card opens: the
-# guide carries the sign-in flow itself, because a window presents one sheet at a
-# time (§269) and the temporary Screen Sharing path lives only while the view
-# that opened it stays on screen.
+# Both authorization surfaces must offer the existing-desktop check.
 DOOR_CARD=""
 for attempt in 1 2 3 4 5 6 7 8 9 10; do
   DOOR_CARD="$(osascript -e "$(cat /tmp/gui-verify-lib.applescript)
@@ -895,7 +888,12 @@ tell application \"System Events\"
 	if _g is missing value then return \"guide button missing\"
 	click _g
 	delay 3
-	if my findEverywhere(_p, \"permissionGuideSignIn\") is missing value then return \"missing\"
+	set _door to my findEverywhere(_p, \"permissionGuideSignIn\")
+	if _door is missing value then return \"missing\"
+	click _door
+	delay 1
+	if my findEverywhere(_p, \"connectExistingAgentDesktop\") is missing value then return \"existing desktop action missing\"
+	if my findEverywhere(_p, \"openAgentSystemSignIn\") is not missing value then return \"unsafe login action present\"
 	return \"found\"
 end tell" 2>/dev/null | tr -d '\n')"
 check "the authorization guide carries the same door inline" "found" "$DOOR_GUIDE"

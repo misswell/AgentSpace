@@ -853,29 +853,34 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Reuse the typed installation path after Apple's client has established
-    /// the target GUI domain. Login itself never changes users or launchd.
+    /// Only called after the helper has verified the target's existing GUI domain.
     enum AccountLoginPreparation {
         case waiting(AccountLogin.Wait), connected, failed(String)
     }
 
-    func prepareAccountAfterLogin(_ account: AgentAccount) async -> AccountLoginPreparation {
+    func prepareAccountAfterLogin(_ account: AgentAccount, mayStart: Bool) async -> AccountLoginPreparation {
         guard finishingSetup == nil, authorizingPermission == nil, updatingWorker == nil else {
             return .failed(NSLocalizedString("Another account setup operation is running. Wait for it to finish and try again.", comment: ""))
         }
         finishingSetup = account.id
-        defer { finishingSetup = nil; reload() }
+        defer { finishingSetup = nil }
         var snapshot = await Task.detached(priority: .userInitiated) {
             SpaceService().snapshot(for: account)
         }.value
-        // Unlocking an existing desktop must not reinstall its healthy worker.
-        if !snapshot.workerOnline || snapshot.backend == .headless {
+        // A slow startup must not restart the same Worker on every poll.
+        if mayStart && (!snapshot.workerOnline || snapshot.backend == .headless) {
+            guard !Task.isCancelled else { return .waiting(.workerOffline) }
             let outcome = await finishPendingSetupOutcome(for: account)
             if let error = outcome.error { return .failed(presented(for: error, space: account).message) }
             snapshot = await Task.detached(priority: .userInitiated) {
                 SpaceService().snapshot(for: outcome.account ?? account)
             }.value
         }
+        if let index = snapshots.firstIndex(where: { $0.id == account.id && $0.space.uid == account.uid }) {
+            snapshot.resources = snapshots[index].resources
+            snapshots[index] = snapshot
+        }
+        if snapshot.backend == .headless { return .waiting(.noSession) }
         if snapshot.workerOnline, let verdict = snapshot.sessionVerdict, verdict != "usable" {
             return .failed(NSLocalizedString("The agent desktop is not yet available in the background. Finish signing in as the agent, then try again. The main desktop will not be used.", comment: ""))
         }
@@ -908,12 +913,15 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// §40's Stop Agent: stop the worker, keep the session. The effective
-    /// state goes to offline/needsLogin on the next refresh — honestly.
+    /// Install the boot job even for an offline account upgraded from Aqua-only.
     func startWorker(_ space: AgentAccount) {
-        guard updatingWorker == nil, finishingSetup == nil else { return }
+        guard updatingWorker == nil, finishingSetup == nil, !isInstallingHelper else { return }
         updatingWorker = space.id
         Task {
+            await recheckHelper()
+            if !helperState.isReachable || helperState.isStaleBinary {
+                guard await reinstallHelperNow() else { updatingWorker = nil; return }
+            }
             let error = await Task.detached(priority: .userInitiated) {
                 Self.installAndStartWorker(space, mainUser: NSUserName())
             }.value

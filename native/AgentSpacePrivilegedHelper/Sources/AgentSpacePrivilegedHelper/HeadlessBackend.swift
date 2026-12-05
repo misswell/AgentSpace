@@ -43,9 +43,9 @@ enum HeadlessBackend {
             commands: HelperCommand.headlessWorkerCommands(spaceID: spaceID, plistPath: plistPath))
     }
 
-    /// Register the boot job and replace whatever Worker it currently runs.
-    /// `kickstart -k` is the only restart primitive used. It does not alter any
-    /// other launchd service.
+    /// Register the boot job, or reuse the healthy process already serving it.
+    /// `kickstart -k` starts a stopped job. It does not alter any other launchd
+    /// service.
     static func start(_ installation: Installation) throws {
         try requireRootOwnedPlist(installation.plistPath)
         try requireSuccess(
@@ -53,6 +53,9 @@ enum HeadlessBackend {
             action: "enable the headless Worker")
 
         let printed = CommandRunner.run(installation.commands.print, timeout: 30)
+        if printed.ok, LaunchdDomain.jobHasRunningProcess(printed.standardOutput) {
+            return
+        }
         if !printed.ok {
             let bootstrapped = CommandRunner.run(installation.commands.bootstrap, timeout: 60)
             guard bootstrapped.ok || bootstrapped.exitCode == LaunchdDomain.alreadyLoadedExitCode else {
@@ -80,25 +83,56 @@ enum HeadlessBackend {
             guard !after.ok || !LaunchdDomain.jobHasRunningProcess(after.standardOutput) else {
                 throw failure(action: "stop the headless Worker", result: killed)
             }
+            return
         }
+        try waitUntilStopped(installation)
     }
 
     /// Disable the exact job, stop it, and remove its root-owned plist. No
     /// `bootout system` is issued. The disabled label is inert until the next
     /// boot, when the absent plist guarantees it cannot return.
     static func uninstall(_ installation: Installation) throws -> Bool {
-        _ = CommandRunner.run(installation.commands.disable, timeout: 30)
-        _ = CommandRunner.run(installation.commands.kill, timeout: 30)
         try refuseSymlink(at: installation.plistPath)
-        guard FileManager.default.fileExists(atPath: installation.plistPath) else {
-            return false
+        let existed = FileManager.default.fileExists(atPath: installation.plistPath)
+        let printed = CommandRunner.run(installation.commands.print, timeout: 30)
+        if printed.ok, LaunchdDomain.jobHasRunningProcess(printed.standardOutput) {
+            let killed = CommandRunner.run(installation.commands.kill, timeout: 30)
+            if !killed.ok {
+                let after = CommandRunner.run(installation.commands.print, timeout: 30)
+                guard !after.ok || !LaunchdDomain.jobHasRunningProcess(after.standardOutput) else {
+                    throw failure(action: "stop the headless Worker", result: killed)
+                }
+            } else {
+                try waitUntilStopped(installation)
+            }
         }
+        let disabled = CommandRunner.run(installation.commands.disable, timeout: 30)
+        guard disabled.ok || !printed.ok else {
+            throw failure(action: "disable the headless Worker", result: disabled)
+        }
+        guard existed else { return false }
         try FileManager.default.removeItem(atPath: installation.plistPath)
         return true
     }
 
     private static func requireSuccess(_ result: CommandRunner.Result, action: String) throws {
         guard result.ok else { throw failure(action: action, result: result) }
+    }
+
+    private static func waitUntilStopped(_ installation: Installation) throws {
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline {
+            let printed = CommandRunner.run(installation.commands.print, timeout: 30)
+            if !printed.ok || !LaunchdDomain.jobHasRunningProcess(printed.standardOutput) {
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        throw NSError(
+            domain: "AgentSpace.Helper.HeadlessBackend",
+            code: 70,
+            userInfo: [NSLocalizedDescriptionKey:
+                "could not stop the headless Worker: it still holds the runtime after SIGTERM"])
     }
 
     private static func failure(action: String, result: CommandRunner.Result) -> NSError {

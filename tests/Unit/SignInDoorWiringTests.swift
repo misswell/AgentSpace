@@ -1,14 +1,7 @@
 import Foundation
 import XCTest
 
-/// The door must not go back to being a state machine's accident.
-///
-/// `SignInDoorVisibilityTests` decides *when* an account is offered the Screen
-/// Sharing entry; these tests hold the two wiring facts that decide whether the
-/// person can actually reach it: that both authorization surfaces draw it, and
-/// that the guide draws the sign-in flow *inside itself* rather than as a sheet
-/// over a sheet, which a window cannot present (§269) and which would drop the
-/// relay the moment it closed.
+/// Both authorization surfaces share one existing-desktop check.
 final class SignInDoorWiringTests: XCTestCase {
     private func source(_ relativePath: String) throws -> String {
         let url = URL(fileURLWithPath: #filePath)
@@ -82,16 +75,12 @@ final class SignInDoorWiringTests: XCTestCase {
                        "the guide opens no sheet of its own — the panel it needs is already inside it")
     }
 
-    /// Both surfaces share one flow, and that flow owns the relay's lifetime.
     func testTheSheetAndThePanelAreTheSameFlow() throws {
         let sheet = flat(try source("apps/AgentSpace/Views/AccountLoginView.swift"))
-        XCTAssertTrue(sheet.contains("AgentSignInPanel(account:account,model:model)"),
-                      "the sheet is chrome around the shared panel, not a second copy of the flow")
-        let panelPath = "apps/AgentSpace/Views/AgentSignInPanel.swift"
-        let panel = flat(try source(panelPath))
-        XCTAssertTrue(panel.contains(".onDisappear{controller.stop(preserveConnection:true)}"),
-                      "leaving either surface must retain only an already established connection")
-        XCTAssertTrue(try source(panelPath).contains("controller.phase != .connected"),
-                      "a connected guide panel stays visible while the person approves permissions")
+        XCTAssertTrue(sheet.contains("AgentSignInPanel(account:account,model:model)"))
+        let panel = flat(try source("apps/AgentSpace/Views/AgentSignInPanel.swift"))
+        XCTAssertTrue(panel.contains(".onDisappear{controller.stop()}"))
+        XCTAssertTrue(panel.contains("controller.start()"))
+        XCTAssertFalse(panel.contains("startScreenSharing"))
     }
 }

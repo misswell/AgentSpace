@@ -92,8 +92,8 @@ struct SpaceSnapshot: Identifiable, Equatable {
             sessionVerdict: sessionVerdict,
             desktopReady: desktopReady,
             desktopLocked: desktopLocked,
-            graphicalSession: graphicalSession ?? SystemSessions.hasLiveProcesses(uid: space.uid),
-            hasProblem: problem != nil)
+            graphicalSession: graphicalSession,
+            hasProblem: problem != nil && problem?.code != .workerOffline)
     }
 
     var isRefusalExpected: Bool {
@@ -102,14 +102,8 @@ struct SpaceSnapshot: Identifiable, Equatable {
 }
 
 extension SpaceSnapshot {
-    /// Whether a surface may offer the Screen Sharing door for this account.
-    ///
-    /// Every state except one: an account whose session *is* the physical
-    /// console has no other desktop to open, and `AccountLogin.permits` refuses
-    /// it. The door used to be hidden by `!workerOnline || desktopLocked`, which
-    /// is the opposite mistake — it disappeared exactly when the account was
-    /// usable, which is when a person mid-authorization needs to look at that
-    /// session again.
+    /// Keep the existing-desktop check available on both permission surfaces.
+    /// Never offer to control the physical console.
     var offersSignInDoor: Bool { effectiveState != .console }
 
     /// Offline or locked, signing in is the action that unblocks everything the
@@ -269,7 +263,7 @@ final class SpaceService {
             snapshot.fileAccess = result["fileAccess"]?.boolValue
             snapshot.clipboardBridge = result["clipboard"]?["bridge"]?.boolValue
             snapshot.clipboardFiles = result["clipboard"]?["files"]?.boolValue
-            if let display = result["display"] {
+            if snapshot.backend != .headless, let display = result["display"] {
                 snapshot.display = DisplayGeometry(
                     width: display["width"]?.intValue ?? 0,
                     height: display["height"]?.intValue ?? 0,
@@ -277,7 +271,7 @@ final class SpaceService {
                     pixelHeight: display["pixelHeight"]?.intValue ?? 0,
                     scale: display["scale"]?.intValue ?? 1)
             }
-            if let retina = result["retinaDisplay"],
+            if snapshot.backend != .headless, let retina = result["retinaDisplay"],
                let id = retina["id"]?.intValue, id >= 0, id <= Int(UInt32.max),
                let originX = retina["originX"]?.doubleValue,
                let originY = retina["originY"]?.doubleValue,

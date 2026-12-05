@@ -394,7 +394,7 @@ private struct AgentCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                StatusDot(state: snapshot.displayState)
+                StatusDot(state: snapshot.displayState, headless: snapshot.backend == .headless)
                 Text(snapshot.space.displayName)
                     .font(.title3.weight(.semibold))
                     .lineLimit(1)
@@ -414,7 +414,7 @@ private struct AgentCard: View {
                     onOpenDesktop(snapshot)
                 }
                 .controlSize(.small)
-                .disabled(snapshot.display == nil)
+                .disabled(snapshot.effectiveState == .console)
                 Button(NSLocalizedString("Details", comment: "")) {
                     onSelect(snapshot.space.id)
                 }

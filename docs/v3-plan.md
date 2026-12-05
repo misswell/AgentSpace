@@ -22,13 +22,13 @@ controller.
    attach is recorded as `needsLogin` and the GUI offers **Finish setup** after
    the first login; AgentSpace never creates the home directory itself.
 5. In the account's connection panel, choose **Use Existing Desktop**.
-   When the target needs a session, sign in or unlock the account through macOS
-   and switch back to the main account before connecting. AgentSpace verifies
-   the existing graphical domain for the target UID and prepares its Worker.
-   For a new session, arrange the macOS sign-in before starting host services
-   that need continuity. The panel also offers Apple Screen Sharing explicitly.
-   A remote sign-in can update the system-reported console user even when the
-   physical screen stays on the main account. Use the card's
+   AgentSpace verifies the existing graphical domain for the target UID and
+   prepares its Worker. It never invokes Screen Sharing or creates a login
+   session. When no desktop exists, **Start Agent** uses the headless Worker for
+   commands; a graphical desktop requires a normal macOS login initiated
+   outside AgentSpace. That login can update the system-reported console user and
+   interrupt services such as a VPN even when the physical screen stays on the
+   main account. Use the card's
    **Open Accessibility settings** and
    **Open Screen Recording settings** buttons; they launch the selected privacy
    pane in the connected account's own session, so a fast user switch reveals

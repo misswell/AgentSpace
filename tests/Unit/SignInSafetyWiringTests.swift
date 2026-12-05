@@ -25,25 +25,27 @@ final class SignInSafetyWiringTests: XCTestCase {
             XCTAssertFalse(try matches(pattern, in: controller),
                            "Sign-in must leave Screen Sharing windows to their owner; forbidden pattern: \(pattern)")
         }
-        let panel = try source("apps/AgentSpace/Views/AgentSignInPanel.swift")
-        XCTAssertTrue(panel.contains("controller.stop(preserveConnection: true)"),
-                      "Closing the panel must preserve an established Screen Sharing connection")
     }
 
-    func testExistingDesktopIsDefaultAndCannotReachScreenSharing() throws {
-        let controller = try source("apps/AgentSpace/Services/AccountLoginController.swift")
+    // §413. A check followed by vnc:// still allows a login if the existing
+    // session vanishes while Apple's client waits for credentials.
+    func testNoDesktopEntryCanHandOffToANewLogin() throws {
+        for dir in ["apps/AgentSpace", "native/AgentSpaceCLI/Sources"] {
+            let urls = try XCTUnwrap(FileManager.default.enumerator(
+                at: root.appendingPathComponent(dir), includingPropertiesForKeys: nil))
+            for case let file as URL in urls where file.pathExtension == "swift" {
+                let text = try String(contentsOf: file, encoding: .utf8)
+                for literal in ["ScreenSharingRelay(", "AccountLogin.url(", "com.apple.ScreenSharing", "vnc://", "startScreenSharing("] {
+                    XCTAssertFalse(text.contains(literal), "Login handoff \(literal) in \(file.lastPathComponent)")
+                }
+            }
+        }
         let panel = try source("apps/AgentSpace/Views/AgentSignInPanel.swift")
-        XCTAssertTrue(controller.contains("func start() { start(screenSharing: false) }"))
-        let existing = try XCTUnwrap(controller.range(of: "if !screenSharing {"))
-        let relay = try XCTUnwrap(controller.range(of: "guard await ScreenSharingRelay.isAvailable()"))
-        let reuse = String(controller[existing.lowerBound..<relay.lowerBound])
-        XCTAssertTrue(controller.contains("return AccountLogin.probe(try HelperClient.call"))
-        XCTAssertTrue(reuse.contains("guard initialSession == .graphicalSession"))
-        XCTAssertTrue(reuse.contains("prepareAccountAfterLogin"))
-        XCTAssertFalse(reuse.contains("NSWorkspace.shared.open"))
-        XCTAssertTrue(reuse.contains("return"))
-        XCTAssertTrue(panel.contains("Button(\"Use Existing Desktop\") { controller.start() }"))
-        XCTAssertTrue(panel.contains("Button(\"Open with Screen Sharing\") { controller.startScreenSharing() }"))
+        XCTAssertTrue(panel.contains("connectExistingAgentDesktop"))
+        XCTAssertFalse(panel.contains("openAgentSystemSignIn"))
+        let viewer = try source("apps/AgentSpace/Views/DesktopViewerWindowController.swift")
+        XCTAssertTrue(viewer.contains("AccountLoginController.resolve"))
+        XCTAssertTrue(viewer.contains("case .connected:"))
     }
 
     /// §411: the helper is named as stale before it is asked anything. On
@@ -52,8 +54,8 @@ final class SignInSafetyWiringTests: XCTestCase {
     /// account was signed out.
     func testAStaleHelperIsNamedBeforeItIsAskedAboutTheSession() throws {
         let controller = try source("apps/AgentSpace/Services/AccountLoginController.swift")
-        let start = try XCTUnwrap(controller.range(of: "private func start(screenSharing: Bool) {"))
-        let asked = try XCTUnwrap(controller.range(of: "let initialSession = await Self.inspectSession(for: self.account)"))
+        let start = try XCTUnwrap(controller.range(of: "static func resolve(account: AgentAccount, model: AppModel) async -> Resolution {"))
+        let asked = try XCTUnwrap(controller.range(of: "inspect: { await inspectSession(for: account) }"))
         let staleness = try XCTUnwrap(controller.range(of: "if model.helperState.isStaleBinary {"))
         XCTAssertTrue(start.lowerBound < staleness.lowerBound && staleness.upperBound < asked.lowerBound,
                       "recheckHelper's staleness verdict must come before the session probe")

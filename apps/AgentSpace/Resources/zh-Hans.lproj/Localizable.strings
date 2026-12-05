@@ -900,3 +900,16 @@
 "Session phase" = "会话阶段";
 "The headless runtime is running without a macOS desktop. CLI, MCP and command execution work now. Accessibility, Screen Recording and desktop input require an Aqua login for this account." = "无界面运行时正在工作，当前没有 macOS 桌面。CLI、MCP 和命令执行已可用；辅助功能、屏幕录制和桌面输入需要先通过 macOS 正常登录该账号。";
 "The account has no Aqua session. AgentSpace is deliberately not creating one; background execution stays available until you sign in through macOS." = "该账号当前没有 Aqua 会话。AgentSpace 不会自行创建登录会话；在你通过 macOS 正常登录前，后台执行会继续可用。";
+
+// Existing-desktop safety
+"Existing desktop" = "已有桌面";
+"Check existing desktop" = "检查已有桌面";
+"Check whether this account already has a desktop." = "检查这个账号是否已经有桌面。";
+"AgentSpace only opens an existing desktop. It will never sign in another user or use your desktop." = "AgentSpace 只打开已经存在的桌面，不会切换登录其他用户，也不会使用你的桌面。";
+"Desktop permissions require an existing login. You can start background commands without these permissions." = "桌面权限需要账号已经有登录会话。未授予这些权限时仍可在后台启动并执行命令。";
+"Uses an existing desktop when available. Otherwise, commands run in the background without signing in." = "有现有桌面时直接复用；没有时，命令会在后台运行，不触发登录。";
+"Unlock the agent account in macOS. This viewer resumes when its desktop is ready." = "请在 macOS 中解锁 Agent 账号。桌面就绪后，这个查看器会自动恢复。";
+"Open an existing agent desktop to compare the host session and network before and after the request." = "打开已有的 Agent 桌面，比较请求前后的宿主会话与网络状态。";
+"This account has no desktop session. Start Agent can run commands without signing in. A desktop requires an existing macOS login. A new login can interrupt VPNs and other apps." = "这个账号目前没有桌面会话。点击「启动 Agent」可以在不登录的情况下运行命令。图形桌面需要该账号先通过 macOS 正常登录；新的登录可能中断 VPN 和其他应用。";
+"This desktop is locked. Unlock the agent account in macOS, then check again. Background commands do not require an unlocked desktop." = "这个桌面已锁定。请在 macOS 中解锁 Agent 账号后重试。后台命令不需要解锁桌面。";
+"The existing desktop is still starting. Check again shortly." = "已有桌面仍在启动，请稍后再检查。";

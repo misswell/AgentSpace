@@ -904,3 +904,16 @@
 "Session phase" = "Session phase";
 "The headless runtime is running without a macOS desktop. CLI, MCP and command execution work now. Accessibility, Screen Recording and desktop input require an Aqua login for this account." = "The headless runtime is running without a macOS desktop. CLI, MCP and command execution work now. Accessibility, Screen Recording and desktop input require an Aqua login for this account.";
 "The account has no Aqua session. AgentSpace is deliberately not creating one; background execution stays available until you sign in through macOS." = "The account has no Aqua session. AgentSpace is deliberately not creating one; background execution stays available until you sign in through macOS.";
+
+// Existing-desktop safety
+"Existing desktop" = "Existing desktop";
+"Check existing desktop" = "Check existing desktop";
+"Check whether this account already has a desktop." = "Check whether this account already has a desktop.";
+"AgentSpace only opens an existing desktop. It will never sign in another user or use your desktop." = "AgentSpace only opens an existing desktop. It will never sign in another user or use your desktop.";
+"Desktop permissions require an existing login. You can start background commands without these permissions." = "Desktop permissions require an existing login. You can start background commands without these permissions.";
+"Uses an existing desktop when available. Otherwise, commands run in the background without signing in." = "Uses an existing desktop when available. Otherwise, commands run in the background without signing in.";
+"Unlock the agent account in macOS. This viewer resumes when its desktop is ready." = "Unlock the agent account in macOS. This viewer resumes when its desktop is ready.";
+"Open an existing agent desktop to compare the host session and network before and after the request." = "Open an existing agent desktop to compare the host session and network before and after the request.";
+"This account has no desktop session. Start Agent can run commands without signing in. A desktop requires an existing macOS login. A new login can interrupt VPNs and other apps." = "This account has no desktop session. Start Agent can run commands without signing in. A desktop requires an existing macOS login. A new login can interrupt VPNs and other apps.";
+"This desktop is locked. Unlock the agent account in macOS, then check again. Background commands do not require an unlocked desktop." = "This desktop is locked. Unlock the agent account in macOS, then check again. Background commands do not require an unlocked desktop.";
+"The existing desktop is still starting. Check again shortly." = "The existing desktop is still starting. Check again shortly.";

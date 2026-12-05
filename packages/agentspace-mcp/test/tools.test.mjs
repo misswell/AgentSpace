@@ -362,6 +362,19 @@ if (mode.code) {
     assert.match(toolText(consoleFailure.result), /Sign in to the agent account session/);
 
     writeMockMode(modePath, {
+      code: "NEEDS_LOGIN",
+      message: "No usable independent desktop is available.",
+      fix: "Sign in through macOS.",
+    });
+    for (const name of ["agent_open_desktop", "agentspace_open_desktop"]) {
+      const before = cliCalls(logPath).length;
+      const response = await server.request("tools/call", { name, arguments: { space: "Demo" } });
+      assert.equal(response.result?.isError, true);
+      assert.equal(response.result?.structuredContent?.error?.code, "NEEDS_LOGIN");
+      assert.equal(cliCalls(logPath).length, before + 1, "must not retry or start a login");
+    }
+
+    writeMockMode(modePath, {
       code: "METHOD_NOT_FOUND",
       message: "worker needs an update",
       fix: "Update or reinstall the Worker.",

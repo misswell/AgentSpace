@@ -4,7 +4,38 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/v3-plan.md`](v3-plan.md); detailed historical evidence remains in
 [`docs/validation.md`](validation.md).
 
-Last updated: 2026-12-05 on `master`. Current public release: **0.1.110**.
+Last updated: 2026-12-05 on `master`. Current release candidate: **0.1.112**
+(0.1.111 was not published).
+
+## Existing-desktop safety and 0.1.112 (§413)
+
+The owner's 0.1.111 screenshot was reproduced from the logs, not guessed. At
+07:47:59 `loginwindow` created a new AgentUse GUI login. OpenVPN then logged the
+console-user switch and disconnected the main account's tunnel. The headless
+Worker had already been running since 07:45:47 and was stopped only after that
+login, so it did not cause the disconnect.
+
+0.1.112 removes AgentSpace's Screen Sharing and `vnc://` launch path. Every
+desktop surface now checks a fresh helper session, prepares only an already
+existing Aqua desktop, and checks the same UID once more before creating a
+viewer. A missing session returns `NEEDS_LOGIN` without starting, stopping or
+reinstalling a background Worker. **Start Agent** uses the existing Aqua
+session when present and otherwise keeps headless CLI/MCP/exec available.
+
+The helper no longer scans `/bin/ps` and signals processes by UID/prefix. It
+controls only the exact AgentSpace launchd job, reuses an already healthy
+headless PID, waits for that job to exit before an Aqua switch, and continues to
+avoid `launchctl bootout system`.
+
+A signed and notarized 0.1.112 candidate exists in `dist/` (build 640). Its full
+four-layer local gate passed: 1078 Swift tests with 7 skipped and no failures,
+19 updater checks, 31 MCP tests with 30 passed and one skipped, the live MCP
+smoke, and 16 UI checks with no failures. The installed build reused AgentUse's
+existing desktop without a `doLogin`, console-user change, VPN-state change,
+default-route change, interface-address change or System Extension change.
+Connected-VPN live reuse and the earlier system-domain reboot gate remain
+separate checks because both OpenVPN profiles were disconnected and macOS
+currently reports a stale aggregate ConsoleUser.
 
 ## Native headless Worker backend (implementation round)
 
@@ -12,8 +43,9 @@ The native account remains the product. A second, additive Worker mode can run
 without Aqua from a system-domain LaunchDaemon after reboot. It serves
 `hello`, `status`, `exec`, `ports.list` and `shutdown`; screenshots, input,
 Accessibility, clipboard, app and frame methods refuse with
-`NO_WINDOW_SERVER`. The existing Aqua Worker, Screen Sharing flow, Desktop
-Viewer, runtime and protocol keep working.
+`NO_WINDOW_SERVER`. The existing Aqua Worker, desktop capture/input, Desktop
+Viewer, runtime and protocol keep working. The separate Screen Sharing login
+launch was removed in 0.1.112 (§413).
 
 The helper installs the headless plist only when a new caller sends the
 additive `allowHeadless` request field. Older callers keep the exact

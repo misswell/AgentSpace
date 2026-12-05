@@ -24,12 +24,7 @@ public enum HelperOperation: String, Codable, Sendable, CaseIterable {
     case logoutSession
     case sessionInfo
     case helperStatus
-    /// Put one address on `lo0` (SIOCAIFADDR, no shell). The per-account
-    /// loopback address feature — opt-in, off by default, and the only new
-    /// privileged operation of §401. The address must be inside 127.100.0.0/16;
-    /// `HelperValidation` refuses everything else, so root is reachable for
-    /// exactly one /16 of loopback and nothing can name an interface, a route
-    /// or a command.
+    /// Retained for decoding older requests; both operations are refused.
     case addLoopbackAlias
     case removeLoopbackAlias
 }
@@ -54,9 +49,7 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     /// For teardown: the attached account's recorded uid. It lets V3 clean up
     /// an attachment even if that account was later removed externally.
     public var uid: uid_t?
-    /// For `addLoopbackAlias` / `removeLoopbackAlias`: the dotted-quad IPv4
-    /// address to put on, or take off, `lo0`. Validated to the feature's own
-    /// 127.100.0.0/16 before the helper will touch it.
+    /// Retained for decoding older loopback alias requests, which are refused.
     public var address: String?
     /// Opt-in for the additive headless system LaunchDaemon. Older clients omit
     /// it, so a newly updated helper keeps their lifecycle Aqua-only.
@@ -409,27 +402,9 @@ public enum HelperValidation {
             return validateAttachedUser(username, mainUser: request.mainUser, existingAccounts: existingAccounts)
 
         case .addLoopbackAlias, .removeLoopbackAlias:
-            // No account, no path, no command: exactly one dotted-quad address,
-            // and only inside the feature's own 127.100.0.0/16. Root is
-            // reachable for nothing else through this operation.
-            guard let address = request.address, let parsed = IPv4Address(address) else {
-                return AgentSpaceError(
-                    code: .helperRejected,
-                    message: "\(request.operation.rawValue) requires a dotted-quad IPv4 address")
-            }
-            let raw = parsed.rawValue
-            let inRange = (raw >> 24) & 0xff == 127 && (raw >> 16) & 0xff == 100
-            guard inRange else {
-                return AgentSpaceError(
-                    code: .helperRejected,
-                    message: "\(request.operation.rawValue) refuses \(address): only 127.100.0.0/16, the port-map feature's own range")
-            }
-            guard (raw & 0xffff) != 0, (raw & 0xffff) != 0xffff else {
-                return AgentSpaceError(
-                    code: .helperRejected,
-                    message: "\(request.operation.rawValue) refuses \(address): the range's first and last addresses are not handed out")
-            }
-            return nil
+            return AgentSpaceError(
+                code: .helperRejected,
+                message: "\(request.operation.rawValue) is unavailable: loopback alias management has been retired")
         }
     }
 }
@@ -657,35 +632,6 @@ public enum HelperCommand {
             kickstart: [launchctl, "kickstart", "-k", service],
             kill: [launchctl, "kill", "SIGTERM", service],
             disable: [launchctl, "disable", service])
-    }
-
-    /// Worker processes a restart must terminate, parsed from
-    /// `ps -axo pid=,uid=,command=` output.
-    ///
-    /// Launchd can only replace a job it manages. A worker started outside
-    /// launchd keeps the runtime lock through an install+start, so the new
-    /// process dies with "another worker is already serving this agent" and the
-    /// old binary keeps answering — measured 2026-09-24, when an update swapped
-    /// the files successfully but the account kept serving the previous version
-    /// (§336 row 968). The scan is deliberately narrow: the account's own uid,
-    /// a command line under one of the helper's own worker paths.
-    public static func unmanagedWorkerPids(
-        _ psOutput: String,
-        uid: uid_t,
-        executionPathPrefixes: [String]
-    ) -> [Int32] {
-        var pids: [Int32] = []
-        for line in psOutput.split(separator: "\n") {
-            let fields = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
-            guard fields.count == 3,
-                  let pid = Int32(fields[0]),
-                  let lineUID = uid_t(fields[1]) else { continue }
-            guard lineUID == uid else { continue }
-            let command = fields[2].drop { $0 == " " }
-            guard executionPathPrefixes.contains(where: command.hasPrefix) else { continue }
-            pids.append(pid)
-        }
-        return pids.sorted()
     }
 
     /// The exact path a worker LaunchAgent is written to inside a Space's home.

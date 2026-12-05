@@ -58,67 +58,33 @@ final class AccountAddressTests: XCTestCase {
 
     // MARK: The helper's own gate
 
-    /// `HelperValidation` is the security boundary, so the alias operation is
-    /// attacked here like every other one: everything outside the feature's
-    /// own /16 must be refused, and the two edge addresses with it.
-    func testTheHelperRefusesEveryAddressOutsideItsOwnRange() {
-        let accounts = ["_agentspace_a1b2c3"]
-        let outside = [
-            "127.0.0.1", "127.0.0.2", "127.1.2.3", "127.101.0.1", "127.99.255.255",
-            "10.0.0.1", "192.168.1.1", "8.8.8.8", "0.0.0.0", "255.255.255.255",
-        ]
-        for address in outside {
-            for operation in [HelperOperation.addLoopbackAlias, .removeLoopbackAlias] {
+    func testRetiredAliasOperationsAlwaysRejectRequests() throws {
+        let addresses: [String?] = [nil, "127.100.4.5", "127.100.199.37", "127.0.0.1", "not-an-address", ""]
+        for operation in [HelperOperation.addLoopbackAlias, .removeLoopbackAlias] {
+            for address in addresses {
                 let request = HelperRequest(operation: operation, address: address)
-                let problem = HelperValidation.validate(request, existingAccounts: Set(accounts))
-                XCTAssertNotNil(problem, "\(operation.rawValue) accepted \(address)")
-                XCTAssertTrue(problem!.message.contains("127.100.0.0/16"),
-                              "the refusal should say what the operation's whole world is")
+                let problem = try XCTUnwrap(HelperValidation.validate(request, existingAccounts: []))
+                XCTAssertEqual(problem.code, .helperRejected)
+                XCTAssertTrue(problem.message.contains("retired"))
             }
         }
-        // The range's own first and last addresses are refused too — the
-        // allocator never hands them out and root must not be asked for them.
-        for address in ["127.100.0.0", "127.100.255.255"] {
-            XCTAssertNotNil(HelperValidation.validate(
-                HelperRequest(operation: .addLoopbackAlias, address: address),
-                existingAccounts: Set(accounts)), "\(address) is never handed out")
+    }
+
+    func testLegacyAliasRequestsDecodeAndAreRejected() throws {
+        for operation in [HelperOperation.addLoopbackAlias, .removeLoopbackAlias] {
+            let json = """
+            {"id":"legacy","operation":"\(operation.rawValue)","address":"127.100.4.5"}
+            """
+            let decoded = try JSONDecoder().decode(HelperRequest.self, from: Data(json.utf8))
+            XCTAssertEqual(decoded.operation, operation)
+            XCTAssertEqual(decoded.address, "127.100.4.5")
+            XCTAssertEqual(HelperValidation.validate(decoded, existingAccounts: [])?.code, .helperRejected)
         }
-        // Malformed spellings never reach the range check at all.
-        for address in ["127.100.1.2.3", "127.100.1", "not-an-address", "", "127.100.01.1"] {
-            XCTAssertNotNil(HelperValidation.validate(
-                HelperRequest(operation: .addLoopbackAlias, address: address),
-                existingAccounts: Set(accounts)), "\(address) is not a dotted-quad the helper will parse")
-        }
-    }
-
-    func testTheHelperAcceptsTheRangeItOwns() {
-        let request = HelperRequest(operation: .addLoopbackAlias, address: "127.100.4.5")
-        XCTAssertNil(HelperValidation.validate(request, existingAccounts: ["_agentspace_a1b2c3"]))
-        XCTAssertNil(HelperValidation.validate(
-            HelperRequest(operation: .removeLoopbackAlias, address: "127.100.199.37"),
-            existingAccounts: []))
-    }
-
-    func testAnAddresslessAliasRequestIsRefused() {
-        XCTAssertNotNil(HelperValidation.validate(
-            HelperRequest(operation: .addLoopbackAlias),
-            existingAccounts: []))
-    }
-
-    /// The request shape is additive: a record with the new field decodes, and
-    /// an old-shaped record still does. The daemon that does not know the
-    /// operation refuses it at decode — that is the version story, and this
-    /// pins the wire spelling.
-    func testTheRequestCarriesTheAddressAcrossTheWire() throws {
-        let request = HelperRequest(operation: .addLoopbackAlias, address: "127.100.4.5")
-        let data = try JSONEncoder().encode(request)
-        let decoded = try JSONDecoder().decode(HelperRequest.self, from: data)
-        XCTAssertEqual(decoded.address, "127.100.4.5")
-        XCTAssertEqual(decoded.operation, .addLoopbackAlias)
 
         let legacy = try JSONDecoder().decode(HelperRequest.self, from: Data("""
         {"id":"x","operation":"helperStatus"}
         """.utf8))
         XCTAssertNil(legacy.address, "old records decode unchanged, address absent")
     }
+
 }

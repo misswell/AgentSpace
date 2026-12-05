@@ -136,6 +136,32 @@ final class WorkerBackendTests: XCTestCase {
             .nativeAqua)
     }
 
+    func testAnAlreadyRunningHeadlessWorkerIsReused() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent(
+            "native/AgentSpacePrivilegedHelper/Sources/AgentSpacePrivilegedHelper/HeadlessBackend.swift"),
+            encoding: .utf8)
+        let start = try XCTUnwrap(source.range(of: "static func start("))
+        let body = String(source[start.lowerBound...])
+        let reuse = try XCTUnwrap(body.range(of:
+            "if printed.ok, LaunchdDomain.jobHasRunningProcess(printed.standardOutput) {\n            return\n        }"))
+        let kickstart = try XCTUnwrap(body.range(of: "commands.kickstart"))
+        XCTAssertLessThan(reuse.upperBound, kickstart.lowerBound,
+                          "Start must not replace a healthy headless Worker")
+    }
+
+    func testTheHelperNeverScansOrTerminatesWorkerProcesses() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let helper = try String(contentsOf: root.appendingPathComponent(
+            "native/AgentSpacePrivilegedHelper/Sources/AgentSpacePrivilegedHelper/HelperService.swift"),
+            encoding: .utf8)
+        XCTAssertFalse(helper.contains("/bin/ps"))
+        XCTAssertFalse(helper.contains("kill(pid"))
+        XCTAssertFalse(helper.contains("unmanagedWorkerPids"))
+    }
+
     func testLaunchctlPrintWithoutPIDIsAStoppedJob() {
         let running = """
             system/com.agentspace.AgentSpace.Worker.test = {

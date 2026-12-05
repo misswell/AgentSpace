@@ -191,7 +191,7 @@ async function invoke(argsArray: string[], options: InvokeOptions): Promise<Invo
   const failure = options.isReport === true ? undefined : readFailureEnvelope(parsed);
   if (failure !== undefined) {
     // The important branch: relay code + message + fix, and do not retry.
-    return { kind: "error", result: errorResult(formatFailure(failure, options.context)) };
+    return { kind: "error", result: { ...errorResult(formatFailure(failure, options.context)), ...(isRecord(parsed) ? { structuredContent: parsed } : {}) } };
   }
 
   if (result.exitCode !== 0 &&
@@ -752,7 +752,7 @@ registerPairedTool(
   {
     title: "Open an agent's desktop",
     description:
-      "Open the agent's live desktop in the AgentSpace app on the human's screen (a deep link into the Desktop Viewer). The agent session itself is untouched. Use when a human should look at or interact with the agent's desktop directly.",
+      "Open the agent's live desktop in the AgentSpace app on the human's screen (a deep link into the Desktop Viewer). Requires an already usable independent desktop; returns NEEDS_LOGIN when unavailable and never starts a login. Use when a human should look at or interact with the agent's desktop directly.",
     inputSchema: {
       space: spaceSchema.describe("Account name or UUID, e.g. \"dev\"."),
     },

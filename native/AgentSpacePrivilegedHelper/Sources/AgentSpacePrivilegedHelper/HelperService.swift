@@ -133,28 +133,11 @@ final class HelperService: NSObject, HelperXPCProtocol {
         case .stopWorker:             return workerControl(request, start: false)
         case .logoutSession:          return legacySessionMutation(request)
         case .sessionInfo:            return sessionInfo(request)
-        case .addLoopbackAlias:       return loopbackAlias(request, add: true)
-        case .removeLoopbackAlias:    return loopbackAlias(request, add: false)
-        }
-    }
-
-    /// `addLoopbackAlias` / `removeLoopbackAlias`: one address on `lo0`, by
-    /// ioctl, never by shell. Validation already confined the address to
-    /// 127.100.0.0/16; the caller verifies the after-state through getifaddrs
-    /// rather than trusting this reply, which is the pattern §269 taught.
-    private func loopbackAlias(_ request: HelperRequest, add: Bool) -> HelperResponse {
-        let address = request.address ?? ""
-        let outcome = LoopbackAliasRunner.apply(address: address, add: add)
-        if let failure = outcome {
-            log.error("loopbackAlias \(add ? "add" : "remove") \(address): \(failure)")
+        case .addLoopbackAlias, .removeLoopbackAlias:
             return HelperResponse(id: request.id, error: AgentSpaceError(
                 code: .helperRejected,
-                message: "could not \(add ? "add" : "remove") \(address) on lo0: \(failure)"))
+                message: "\(request.operation.rawValue) is unavailable: loopback alias management has been retired"))
         }
-        return HelperResponse(id: request.id, result: .obj([
-            "address": .string(address),
-            "added": .bool(add),
-        ]))
     }
 
     // MARK: - Operations
@@ -645,27 +628,6 @@ final class HelperService: NSObject, HelperXPCProtocol {
         }
     }
 
-    /// Terminate any of this account's worker processes still serving after the
-    /// launchd bootout. Narrow by construction: the account's own uid and a
-    /// command line under one of this helper's own worker paths, both parsed by
-    /// `HelperCommand.unmanagedWorkerPids` so the tests read the same rule.
-    private func terminateUnmanagedWorkerProcesses(uid: uid_t) {
-        let listed = CommandRunner.run(["/bin/ps", "-axo", "pid=,uid=,command="], timeout: 30)
-        let prefixes = [HelperCommand.workerExecutionPath, HelperCommand.workerInstallRoot + "/"]
-        let pids = HelperCommand.unmanagedWorkerPids(listed.standardOutput, uid: uid,
-                                                     executionPathPrefixes: prefixes)
-        guard !pids.isEmpty else { return }
-        for pid in pids { kill(pid, SIGTERM) }
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline, pids.contains(where: { kill($0, 0) == 0 }) {
-            Thread.sleep(forTimeInterval: 0.2)
-        }
-        for pid in pids where kill(pid, 0) == 0 {
-            kill(pid, SIGKILL)
-        }
-        log.info("terminated \(pids.count) unmanaged worker process(es) of uid \(uid)")
-    }
-
     private func workerControl(_ request: HelperRequest, start: Bool) -> HelperResponse {
         guard let username = request.username, let spaceID = request.spaceID else {
             return HelperResponse(id: request.id, error: AgentSpaceError(code: .helperRejected, message: "this operation needs a username and a space ID"))
@@ -731,8 +693,6 @@ final class HelperService: NSObject, HelperXPCProtocol {
                 if FileManager.default.fileExists(atPath: headless.plistPath) {
                     try HeadlessBackend.stop(headless)
                 }
-                terminateUnmanagedWorkerProcesses(uid: uidValue)
-
                 let commands = HelperCommand.workerReloadCommands(
                     uid: uidValue, spaceID: spaceID, plistPath: plist)
                 let bootedOut = CommandRunner.run(commands.bootout, timeout: 60)
@@ -741,14 +701,6 @@ final class HelperService: NSObject, HelperXPCProtocol {
                 // interpret launchctl's localized prose: bootstrap is the
                 // authoritative next operation. If a live job could not be
                 // removed, bootstrap fails rather than starting stale state.
-
-                // After the bootout, any worker process still serving this
-                // account is running outside launchd — and it holds the runtime
-                // lock that a fresh worker needs, so the bootstrap below would
-                // start a process that dies without replacing it. Terminate the
-                // residue before the swap; the fresh kickstart is the only thing
-                // that may answer afterwards.
-                terminateUnmanagedWorkerProcesses(uid: uidValue)
 
                 let bootstrapped = runWithLaunchdRetries(commands.bootstrap, onRetry: {
                     // A refusal can be launchd still holding the previous
