@@ -28,12 +28,17 @@ password, terminates no Screen Sharing process, and never substitutes the main
 GUI session. The full Swift suite currently passes 1080 tests with 7 skipped
 and no failures.
 
-Build 643 from commit `45670e3` is Developer ID signed, notarized, stapled and
-Gatekeeper-clean. Apple accepted app ZIP `0a695009-5ecc-4b30-94e5-0d0b18eb9caa`
-and DMG `05d6b6a1-68c7-4f5d-be72-488ff1caefe8`. The candidate is
-`dist/AgentSpace-0.1.113.dmg`, 28,911,017 bytes, SHA-256
-`723dd01ad1719a29d37bacaf657d0e7016b34f8411154b28c8cc4ebfc5d6fd55`,
-App CDHash `88a78f8e52a3b24c440127d2f0a0236de0fba661`.
+Build 645 from commit `e2304f0` is Developer ID signed, notarized, stapled and
+Gatekeeper-clean. Apple accepted app ZIP `22b35f50-4014-4225-ac71-681cdf53d158`
+and DMG `7a16516f-02eb-4581-a835-65338b2a79b0`. The candidate is
+`dist/AgentSpace-0.1.113.dmg`, 29,405,111 bytes, SHA-256
+`d56241ab752be543e21555f8c4a3559376874700791757d166bc581c3ecab366`,
+App CDHash `4acd54aa978472b0a229e2df9b9b9676b3010da7`.
+
+The retained controller also learns when the last Screen Sharing connection
+closes and drops that account's launcher state. A later Open Desktop click can
+therefore start a fresh login instead of being blocked by the previous
+connection's `.connected` phase.
 
 Apple's log from the partial real-machine run records the existing
 off-console AgentUse session being attached with
