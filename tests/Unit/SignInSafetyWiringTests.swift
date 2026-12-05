@@ -126,4 +126,34 @@ final class SignInSafetyWiringTests: XCTestCase {
                            "Login must not change VPN, DNS, routes, or network aliases; forbidden pattern: \(pattern)")
         }
     }
+
+    /// §414: the end of a wait writes no phase. `note(nil)` mapped a nil wait to
+    /// `.finishing` after the success branch had already recorded `.connected`,
+    /// so the sign-in panel went on reading 「Preparing the agent worker…」, its
+    /// Open Desktop button never appeared, and closing it stopped the relay
+    /// instead of preserving the connection.
+    func testAFinishedWaitKeepsTheConnectedPhase() throws {
+        let controller = try source("apps/AgentSpace/Services/AccountLoginController.swift")
+        let note = try XCTUnwrap(controller.range(of: "private func note("))
+        let body = String(controller[note.lowerBound...].prefix(900)).filter { !$0.isWhitespace }
+        XCTAssertFalse(body.contains("?? .finishing"), "a nil wait must not write a phase")
+        XCTAssertTrue(body.contains("ifletnext{screenSharingPhase=.waiting(next)}"),
+                      "only a reason moves the phase to waiting")
+
+        let launch = try XCTUnwrap(controller.range(of: "func startScreenSharing("))
+        let success = try XCTUnwrap(
+            controller.range(of: "case .connected:", range: launch.upperBound..<controller.endIndex),
+            "the success branch of the Screen Sharing path")
+        let branch = String(controller[success.lowerBound...].prefix(260))
+        let logged = try XCTUnwrap(branch.range(of: "self.note(nil)"))
+        let phase = try XCTUnwrap(branch.range(of: "self.screenSharingPhase = .connected"))
+        XCTAssertLessThan(logged.upperBound, phase.lowerBound, "the wait ends before the success is recorded")
+
+        // A session that already exists is not a wait at all.
+        let opened = try XCTUnwrap(
+            controller.range(of: "guard opened else {", range: launch.upperBound..<controller.endIndex))
+        let afterOpening = String(controller[opened.upperBound...].prefix(700))
+        XCTAssertFalse(afterOpening.contains(".waiting(initialSession"),
+                       "`.waiting(nil)` is not a state the panel can draw")
+    }
 }

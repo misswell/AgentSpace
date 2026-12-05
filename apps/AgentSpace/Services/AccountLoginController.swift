@@ -251,7 +251,8 @@ final class AccountLoginController: ObservableObject {
                     self.fail(NSLocalizedString("The macOS sign-in window could not be opened. Try again.", comment: ""))
                     return
                 }
-                self.screenSharingPhase = .waiting(initialSession == .noSession ? .noSession : nil)
+                // Only a missing session is a wait. With a session already there
+                // the phase stays `.starting` until the first probe says what is.
                 self.note(initialSession == .noSession ? .noSession : nil)
 
                 var measuredGraphicalSession = false
@@ -288,9 +289,9 @@ final class AccountLoginController: ObservableObject {
                         guard !Task.isCancelled else { return }
                         switch outcome {
                         case .connected:
+                            self.note(nil)
                             self.result = .connected
                             self.screenSharingPhase = .connected
-                            self.note(nil)
                             self.isBusy = false
                             self.task = nil
                             let connected = self.screenSharingConnected
@@ -368,13 +369,22 @@ final class AccountLoginController: ObservableObject {
         }
     }
 
+    /// One edge per reason, so a wait that lasts ten minutes is one log line
+    /// rather than two hundred. A reason moves the phase to waiting; the end of
+    /// a wait moves nothing, because the caller says what came instead. Writing
+    /// `.finishing` for a nil wait overwrote the success that had just been
+    /// recorded: the sign-in panel went on reading 「Preparing the agent
+    /// worker…」, its Open Desktop button never appeared, and closing it stopped
+    /// the relay instead of preserving the connection (§414).
     private func note(_ next: AccountLogin.Wait?, detail: String? = nil) {
         if next != watched {
             watched = next
             sinceChange = Date()
         }
         setWait(next, detail: detail)
-        screenSharingPhase = next.map(ScreenSharingPhase.waiting) ?? .finishing
+        if let next {
+            screenSharingPhase = .waiting(next)
+        }
     }
 
     private func stalled() -> Bool {
