@@ -60,6 +60,9 @@ final class AccountLoginController: ObservableObject {
     private var sinceChange = Date()
     private var systemClientOpenedAt: Date?
     private static let systemClientAttachGrace: TimeInterval = 5
+    /// The physical display's mode, captured before Apple's window opens and put
+    /// back when the sign-in ends (§417).
+    private var physicalDisplay: MainDisplayModeSnapshot?
     private var screenSharingConnected: (() -> Void)?
     private var screenSharingFailed: ((String) -> Void)?
     private var screenSharingClosed: (() -> Void)?
@@ -243,6 +246,10 @@ final class AccountLoginController: ObservableObject {
                     self.fail(NSLocalizedString("The macOS Screen Sharing app could not be found.", comment: ""))
                     return
                 }
+                // §417: the display configuration Apple's virtual display
+                // performs rewrites the physical panel's own mode. Hold what the
+                // person is looking at now; it is put back when this ends.
+                self.physicalDisplay = MainDisplayModeSnapshot.capture()
                 let beforeLogin = await Task.detached(priority: .utility) {
                     SystemCompatibilityMonitor.capture()
                 }.value
@@ -298,6 +305,7 @@ final class AccountLoginController: ObservableObject {
                         guard !Task.isCancelled else { return }
                         switch outcome {
                         case .connected:
+                            self.restorePhysicalDisplay()
                             self.note(nil)
                             self.result = .connected
                             self.screenSharingPhase = .connected
@@ -364,6 +372,7 @@ final class AccountLoginController: ObservableObject {
     }
 
     func stop(preserveConnection: Bool = false) {
+        restorePhysicalDisplay()
         task?.cancel()
         task = nil
         isBusy = false
@@ -424,7 +433,20 @@ final class AccountLoginController: ObservableObject {
         return Date().timeIntervalSince(sinceChange) > 600
     }
 
+    /// §417: put the panel back the way the person had it. Called when the
+    /// sign-in succeeds, fails or is stopped; a display already showing that
+    /// mode costs nothing.
+    private func restorePhysicalDisplay() {
+        guard let snapshot = physicalDisplay else { return }
+        physicalDisplay = nil
+        guard !snapshot.isStillCurrent else { return }
+        let restored = snapshot.restore()
+        let now = CGDisplayCopyDisplayMode(snapshot.displayID).map { "\($0.width)x\($0.height)" } ?? "unknown"
+        loginLog.log("physical display \(restored ? "restored" : "NOT restored") to \(snapshot.signature.width)x\(snapshot.signature.height) (now \(now, privacy: .public))")
+    }
+
     private func fail(_ message: String) {
+        restorePhysicalDisplay()
         stop()
         result = .failed(message)
         screenSharingPhase = .failed(message)
@@ -432,6 +454,7 @@ final class AccountLoginController: ObservableObject {
     }
 
     private func failRepair(_ message: String) {
+        restorePhysicalDisplay()
         stop()
         result = .repair(message)
         screenSharingPhase = .failed(message)

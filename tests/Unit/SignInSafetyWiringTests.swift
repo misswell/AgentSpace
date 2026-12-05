@@ -157,6 +157,30 @@ final class SignInSafetyWiringTests: XCTestCase {
                        "`.waiting(nil)` is not a state the panel can draw")
     }
 
+    /// §417: Apple's virtual display rewrites the physical panel's mode. The
+    /// app holds the person's mode across the whole sign-in and puts it back on
+    /// every way out — success, failure, or the panel closing.
+    func testTheSignInPutsThePhysicalDisplayBackOnEveryWayOut() throws {
+        let controller = try source("apps/AgentSpace/Services/AccountLoginController.swift")
+        let open = try XCTUnwrap(controller.range(of: "NSWorkspace.shared.open([url], withApplicationAt:"))
+        let capture = try XCTUnwrap(controller.range(of: "self.physicalDisplay = MainDisplayModeSnapshot.capture()"))
+        XCTAssertLessThan(capture.lowerBound, open.lowerBound, "the mode must be captured before the window can change it")
+
+        for call in ["private func fail(_ message: String) {",
+                     "private func failRepair(_ message: String) {",
+                     "func stop(preserveConnection: Bool = false) {"] {
+            let start = try XCTUnwrap(controller.range(of: call))
+            XCTAssertTrue(String(controller[start.lowerBound...].prefix(120)).contains("restorePhysicalDisplay()"),
+                          "\(call) must restore the display")
+        }
+        let connected = try XCTUnwrap(controller.range(of: "case .connected:", range: open.upperBound..<controller.endIndex))
+        XCTAssertTrue(String(controller[connected.lowerBound...].prefix(120)).contains("self.restorePhysicalDisplay()"))
+
+        let guardFile = try source("shared/Core/Sources/AgentSpaceCore/DisplayModeGuard.swift")
+        XCTAssertTrue(guardFile.contains("CGConfigureDisplayWithDisplayMode(configuration, displayID, mode, nil)"))
+        XCTAssertTrue(guardFile.contains("CGCompleteDisplayConfiguration(configuration, .permanently)"))
+    }
+
     /// §416: the session that survives a closed Screen Sharing window has no
     /// display. Opening a viewer on it is what flickered; Open Desktop must
     /// reopen the system client instead, and an open viewer must close itself.
