@@ -24,6 +24,9 @@ public enum HelperOperation: String, Codable, Sendable, CaseIterable {
     case logoutSession
     case sessionInfo
     case helperStatus
+    /// §415: put the system's console-user record back on the asking account,
+    /// which must be the account whose session is on the console.
+    case restoreConsoleUserRecord
     /// Retained for decoding older requests; both operations are refused.
     case addLoopbackAlias
     case removeLoopbackAlias
@@ -400,6 +403,20 @@ public enum HelperValidation {
                 return AgentSpaceError(code: .helperRejected, message: "sessionInfo requires the attached account")
             }
             return validateAttachedUser(username, mainUser: request.mainUser, existingAccounts: existingAccounts)
+
+        case .restoreConsoleUserRecord:
+            guard let mainUser = request.mainUser else {
+                return AgentSpaceError(code: .helperRejected, message: "\(request.operation.rawValue) requires the main user")
+            }
+            // The account the record may be moved to, and no other: an ordinary
+            // human's account, never a system one. The daemon also checks that
+            // the asking process really runs as that account.
+            if protectedAccounts.contains(mainUser) {
+                return AgentSpaceError(
+                    code: .helperRejected,
+                    message: "\(mainUser) is a system account; the console-user record can never name it")
+            }
+            return validateMainUser(mainUser, existingAccounts: existingAccounts)
 
         case .addLoopbackAlias, .removeLoopbackAlias:
             return AgentSpaceError(

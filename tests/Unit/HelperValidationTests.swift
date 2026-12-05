@@ -135,6 +135,27 @@ final class HelperValidationTests: XCTestCase {
             .helperRejected)
     }
 
+    // MARK: - console user record (§415)
+
+    /// The operation moves the system's console-user record, which is what
+    /// OpenVPN Connect and other console-gated software read. It names exactly
+    /// one account to move it to, and that account is an ordinary human's.
+    func testTheConsoleUserRecordMayOnlyEverBeAskedForAnOrdinaryHumanAccount() {
+        let machine: Set<String> = ["root", "daemon", "nobody", "_mbsetupuser", "guofeng", "agentuse",
+                                    "_agentspace_a1b2c3"]
+        func problem(_ mainUser: String?) -> AgentSpaceError? {
+            HelperValidation.validate(
+                HelperRequest(operation: .restoreConsoleUserRecord, mainUser: mainUser),
+                existingAccounts: machine)
+        }
+        XCTAssertNil(problem("guofeng"))
+        XCTAssertNotNil(problem(nil), "without the account the record would be moved to, it is not a request")
+        for account in ["root", "daemon", "nobody", "_mbsetupuser", "_agentspace_a1b2c3", "nosuchuser",
+                        "guofeng/../root", "-guofeng", "", "_hidden"] {
+            XCTAssertEqual(problem(account)?.code, .helperRejected, "\(account) must not be a target")
+        }
+    }
+
     // MARK: - legacy account mutation operations
 
     func testV3AlwaysRefusesCreateAndDeleteUser() {
@@ -435,8 +456,9 @@ final class HelperValidationTests: XCTestCase {
         }
         // The compatibility logout verb remains decodable but is refused; the
         // active V3 surface is worker/runtime management only, plus the two
-        // loopback-alias operations of §401 (13).
-        XCTAssertEqual(HelperOperation.allCases.count, 13)
+        // loopback-alias operations of §401, and §415's console-user record
+        // correction (14).
+        XCTAssertEqual(HelperOperation.allCases.count, 14)
     }
 
     func testNoRequestFieldCanCarryAnArbitraryCommand() {

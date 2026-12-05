@@ -1,4 +1,5 @@
 import Foundation
+import SystemConfiguration
 import AgentSpaceCore
 
 /// The privileged helper's typed operations, implemented. V3 actively uses
@@ -133,6 +134,8 @@ final class HelperService: NSObject, HelperXPCProtocol {
         case .stopWorker:             return workerControl(request, start: false)
         case .logoutSession:          return legacySessionMutation(request)
         case .sessionInfo:            return sessionInfo(request)
+        case .restoreConsoleUserRecord:
+            return restoreConsoleUserRecord(request, from: pid)
         case .addLoopbackAlias, .removeLoopbackAlias:
             return HelperResponse(id: request.id, error: AgentSpaceError(
                 code: .helperRejected,
@@ -852,6 +855,81 @@ final class HelperService: NSObject, HelperXPCProtocol {
             "sessionDomain": .string(verdict.wireValue),
             "detail": .string(verdict.detail(domain: "gui/\(uid)", bytes: printedBytes)),
         ]))
+    }
+
+    // MARK: - Console user record
+
+    /// §415. `loginwindow` writes the agent account into the console-user record
+    /// at every login, including one that leaves the human's session on the
+    /// console (`ConsoleUserRecord`). This puts the record back on the asking
+    /// account. Two facts gate it and both are read, not assumed: the asking
+    /// process runs as the account it names, and the record's own per-session
+    /// flag puts that account on the console. Anything else is answered, not
+    /// written. Nothing here switches a session, touches a display or looks at
+    /// a password.
+    private func restoreConsoleUserRecord(_ request: HelperRequest, from pid: pid_t) -> HelperResponse {
+        guard let mainUser = request.mainUser, let requesterUID = uid(of: mainUser) else {
+            return HelperResponse(id: request.id, error: AgentSpaceError(
+                code: .helperRejected, message: "restoreConsoleUserRecord requires the main user"))
+        }
+        guard let peerUID = effectiveUID(of: pid) else {
+            return HelperResponse(id: request.id, error: AgentSpaceError(
+                code: .unauthorized, message: "the asking process could not be identified"))
+        }
+        guard peerUID == requesterUID else {
+            log.error("refusing restoreConsoleUserRecord: pid \(pid) runs as uid \(peerUID), not as \(mainUser) (uid \(requesterUID))")
+            return HelperResponse(id: request.id, error: AgentSpaceError(
+                code: .unauthorized, message: "only \(mainUser)'s own processes may put the console-user record on \(mainUser)"))
+        }
+        guard let store = SCDynamicStoreCreate(nil, "AgentSpace.helper.consoleUserRecord" as CFString, nil, nil) else {
+            return HelperResponse(id: request.id, error: AgentSpaceError(
+                code: .helperRejected, message: "the System Configuration dynamic store could not be opened (SCError \(SCError()))"))
+        }
+        let key = ConsoleUserRecord.storeKey as CFString
+        func recordedUID() -> uid_t? {
+            (SCDynamicStoreCopyValue(store, key) as? [String: Any]).flatMap(ConsoleUserRecord.recordedUID(of:))
+        }
+        guard let record = SCDynamicStoreCopyValue(store, key) as? [String: Any] else {
+            return HelperResponse(id: request.id, error: AgentSpaceError(
+                code: .helperRejected, message: "the console-user record could not be read (SCError \(SCError()))"))
+        }
+        func answer(restored: Bool, previousUID: uid_t?, detail: String) -> HelperResponse {
+            HelperResponse(id: request.id, result: .obj([
+                "mainUser": .string(mainUser),
+                "restored": .bool(restored),
+                "recordedUID": recordedUID().map { .int(Int($0)) } ?? .null,
+                "previousUID": previousUID.map { .int(Int($0)) } ?? .null,
+                "detail": .string(detail),
+            ]))
+        }
+        guard let correction = ConsoleUserRecord.correction(of: record, requesterUID: requesterUID) else {
+            let recorded = ConsoleUserRecord.recordedUID(of: record).map(String.init) ?? "none"
+            let onConsole = ConsoleUserRecord.consoleSession(of: record).map { "\($0.name) (uid \($0.uid))" } ?? "no account"
+            return answer(restored: false, previousUID: ConsoleUserRecord.recordedUID(of: record),
+                          detail: "the record names uid \(recorded) and the console session belongs to \(onConsole); nothing to correct")
+        }
+        guard SCDynamicStoreSetValue(store, key, ConsoleUserRecord.applying(correction, to: record) as CFDictionary) else {
+            let status = SCError()
+            log.error("restoreConsoleUserRecord for \(mainUser): configd refused the write (SCError \(status))")
+            return HelperResponse(id: request.id, error: AgentSpaceError(
+                code: .helperRejected, message: "configd refused to update the console-user record (SCError \(status))"))
+        }
+        let restored = recordedUID() == requesterUID
+        log.info("restoreConsoleUserRecord for \(mainUser) (uid \(requesterUID)): the record named uid "
+            + "\(correction.recordedUID.map(String.init) ?? "none"); it now "
+            + (restored ? "names the asking account again" : "differs from it"))
+        return answer(restored: restored, previousUID: correction.recordedUID, detail: restored
+            ? "the record names \(mainUser) again"
+            : "the write was accepted but the record still differs")
+    }
+
+    /// The effective uid of a process, from the kernel's own table.
+    private func effectiveUID(of pid: pid_t) -> uid_t? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        guard sysctl(&mib, UInt32(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        return info.kp_eproc.e_ucred.cr_uid
     }
 
     private func attachmentPath(root: String, spaceID: UUID) -> String {

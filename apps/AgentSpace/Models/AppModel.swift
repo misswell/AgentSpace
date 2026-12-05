@@ -171,6 +171,11 @@ final class AppModel: ObservableObject {
     private var automaticWorkerUpdatePolicy = AutomaticWorkerUpdatePolicy()
     private var accountDiscoveryGeneration = 0
     private var currentAccountDiscoveryGeneration = 0
+    /// §415: the system's console-user record, read on every status tick, and
+    /// when this run last asked the helper to put it right.
+    private let consoleUserReader = ConsoleUserRecord.Reader()
+    private var consoleUserRecordAsked: Date?
+    private static let consoleUserRecordRetryInterval: TimeInterval = 60
     @Published private(set) var finishingSetup: UUID?
     @Published private(set) var openingSystemSettings: UUID?
     @Published private(set) var updatingWorker: UUID?
@@ -888,6 +893,16 @@ final class AppModel: ObservableObject {
                                            sessionVerdict: snapshot.sessionVerdict,
                                            desktopReady: snapshot.desktopReady,
                                            desktopLocked: snapshot.desktopLocked) else {
+            // The login that just finished handed the console-user record to
+            // the agent account (§415). Ask now rather than at the next tick:
+            // unstructured, so a slow helper delays no viewer.
+            let reader = consoleUserReader
+            Task { [weak self] in
+                let correction = await Task.detached(priority: .utility) {
+                    ConsoleUserRecordKeeper.correction(reader)
+                }.value
+                await self?.reconcileConsoleUserRecord(correction)
+            }
             return .connected
         }
         return .waiting(wait)
@@ -1108,7 +1123,9 @@ final class AppModel: ObservableObject {
               finishingSetup == nil, authorizingPermission == nil,
               authorizingCurrentPermission == nil else { return }
         let root = service.root
-        let outcome: (registry: SpaceRegistry, snapshots: [SpaceSnapshot], connections: MCPClients.Summary?) =
+        let consoleUserReader = consoleUserReader
+        let outcome: (registry: SpaceRegistry, snapshots: [SpaceSnapshot], connections: MCPClients.Summary?,
+                      consoleUser: ConsoleUserRecord.Correction?) =
             await Task.detached(priority: .utility) {
                 let service = SpaceService(root: root)
                 let registry = service.loadRegistry()
@@ -1118,7 +1135,7 @@ final class AppModel: ObservableObject {
                     MCPClients.summary(home: FileManager.default.homeDirectoryForCurrentUser.path,
                                        binaryPath: $0)
                 }
-                return (registry, snapshots, connections)
+                return (registry, snapshots, connections, ConsoleUserRecordKeeper.correction(consoleUserReader))
             }.value
         guard !Task.isCancelled else { return }
         if let connections = outcome.connections { mcpConnections = connections }
@@ -1141,6 +1158,38 @@ final class AppModel: ObservableObject {
         }
         snapshots = updated
         reconcileStates(registry: outcome.registry)
+        await reconcileConsoleUserRecord(outcome.consoleUser)
+    }
+
+    /// §415: put the system's console-user record back on this account when an
+    /// agent login moved it (`ConsoleUserRecordKeeper`). `correction` is what
+    /// the tick just read; nil means the record and the console already agree.
+    ///
+    /// A correction is worth a sentence only when it fails: while the record
+    /// names the agent account, software in this account that gates on it —
+    /// OpenVPN Connect among others — refuses to connect, and nothing on screen
+    /// would say why. A missing or outdated helper is already reported by the
+    /// helper state and is not repeated here.
+    private func reconcileConsoleUserRecord(_ correction: ConsoleUserRecord.Correction?) async {
+        guard correction != nil else {
+            consoleUserRecordAsked = nil
+            return
+        }
+        // One question a minute at most: a helper that keeps refusing is not
+        // asked again on every tick.
+        if let asked = consoleUserRecordAsked, Date().timeIntervalSince(asked) < Self.consoleUserRecordRetryInterval { return }
+        consoleUserRecordAsked = Date()
+        let mainUser = NSUserName()
+        let outcome = await Task.detached(priority: .utility) {
+            ConsoleUserRecordKeeper.restore(mainUser: mainUser)
+        }.value
+        guard !Task.isCancelled else { return }
+        if case .refused(let detail) = outcome, lastError == nil {
+            lastError = PresentedError(
+                code: "CONSOLE_USER_RECORD",
+                message: NSLocalizedString("AgentSpace could not put macOS's record of the console user back on this account. Software that relies on that record, OpenVPN Connect among others, may refuse to connect here until this account signs in at the console again or the Mac restarts.", comment: ""),
+                fix: detail)
+        }
     }
 
     /// The loop the Settings slider configures, owned by the main window's
