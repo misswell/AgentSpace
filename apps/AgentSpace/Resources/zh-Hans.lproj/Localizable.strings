@@ -96,6 +96,11 @@
 "Advanced" = "高级";
 "Virtual Network" = "虚拟网络";
 "Update" = "更新";
+"Appearance" = "外观";
+"Dock and menu bar" = "Dock 与菜单栏";
+"Show AgentSpace in the Dock" = "在 Dock 中显示 AgentSpace";
+"Show AgentSpace in the menu bar" = "在菜单栏中显示 AgentSpace";
+"Changes apply immediately. If you turn both off, open AgentSpace again from Finder or Spotlight to get back to this window." = "开关立即生效。如果两个都关闭，可从访达或聚焦重新打开 AgentSpace，回到此窗口。";
 "AgentSpace root" = "AgentSpace 根目录";
 "Where agents, their runtime sockets and their logs live. Empty means /Users/Shared/.AgentSpace. This is read from AGENTSPACE_ROOT at launch; restart to apply." = "Agent 及其运行时 socket、日志所在的位置。留空表示 /Users/Shared/.AgentSpace。该值在启动时从 AGENTSPACE_ROOT 读取；重启后生效。";
 "Reveal Log Folder" = "显示日志文件夹";

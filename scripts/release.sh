@@ -76,6 +76,8 @@ LAYER4_HANDLES=(
   openUsersGroupsButton
   refreshAccountsButton
   registryRootOverrideNotice
+  showDockIconToggle
+  showMenuBarIconToggle
   softwareUpdatePane
   statusRefreshSlider
   updateCheckButton

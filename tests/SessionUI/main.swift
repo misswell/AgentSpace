@@ -362,7 +362,7 @@ reports.check("toolbar settings entry opens Settings", "toolbar gear", settingsO
 /// The Settings window, by shape rather than by index: the window server's
 /// order is not the app's, and reading `window 1` once scored the dashboard's
 /// controls as missing Settings controls (§299 rows 639–640). The settings
-/// window carries one toolbar button per tab — five today — while the dashboard
+/// window carries one toolbar button per tab while the dashboard
 /// carries four of its own, so the count is what separates them.
 func settingsWindow() -> AXUIElement? {
     let candidates = AXUI.windows(pid).filter { AXUI.toolbarButtons($0).count >= 5 }
@@ -374,7 +374,7 @@ func settingsWindow() -> AXUIElement? {
 
 guard var settings = settingsWindow() else {
     reports.note("settings opener: \(settingsOpener), \(windowDiagnostics(pid))")
-    abort("no window with five toolbar buttons — the Settings window did not open in pid \(pid)")
+    abort("no window with at least five toolbar buttons — the Settings window did not open in pid \(pid)")
 }
 if verbose { reports.note("verbose: settings toolbar = \(AXUI.toolbarButtonTitles(settings))") }
 
@@ -382,7 +382,7 @@ if verbose { reports.note("verbose: settings toolbar = \(AXUI.toolbarButtonTitle
 // contract both gates depend on, and the buttons carry no identifiers, so the
 // index is read from the toolbar rather than counted in the source.
 let tabs = AXUI.toolbarButtons(settings)
-guard tabs.count >= 5 else { abort("settings toolbar has \(tabs.count) buttons, expected 5") }
+guard tabs.count >= 5 else { abort("settings toolbar has \(tabs.count) buttons, expected at least 5") }
 AXUI.press(tabs[3])
 let slider = AXUI.wait(8) { () -> AXUIElement? in
     guard let window = settingsWindow() else { return nil }
@@ -417,6 +417,30 @@ let qualityVerdict = (pickerValue.map { modes.contains($0) ? "one of the three m
 reports.check("display quality control", "one of the three modes", qualityVerdict)
 if verbose {
     reports.note("verbose: picker value=[\(pickerValue ?? "-")] items=\(pickerTitles) rule=\(pickerTitles.isEmpty ? "shipped spellings" : "the control's own items")")
+}
+
+// The Appearance tab is the other settings surface this round adds. Read the
+// two switches by identifier; their labels are localized, the identifiers are
+// not. This proves the tab is reachable without moving either entry point in
+// the agent's own session.
+let appearanceTitles = ["Appearance", "外观"]
+let appearanceTab = tabs.first {
+    appearanceTitles.contains(AXUI.string($0, kAXTitleAttribute as String) ?? "")
+}
+if let appearanceTab {
+    AXUI.press(appearanceTab)
+    let appearanceWindow = AXUI.wait(8) { () -> AXUIElement? in
+        guard let window = settingsWindow(),
+              AXUI.find(window, identifier: "showDockIconToggle") != nil,
+              AXUI.find(window, identifier: "showMenuBarIconToggle") != nil else { return nil }
+        return window
+    }
+    reports.check("Appearance tab exposes both entry-point switches", "both",
+                  appearanceWindow == nil ? "missing" : "both")
+    settings = appearanceWindow ?? settingsWindow() ?? settings
+} else {
+    reports.check("Appearance tab exposes both entry-point switches", "both",
+                  "tab not found")
 }
 
 // The claim worth gating is not "the tab is there" but "the destructive control

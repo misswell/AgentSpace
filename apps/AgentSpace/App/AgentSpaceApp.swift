@@ -119,6 +119,21 @@ final class MainWindowOpener {
     var open: (() -> Void)?
 }
 
+/// AppKit's two entry points are not SwiftUI scenes. The menu-bar item has its
+/// own `isInserted` binding; the Dock tile is the application's activation
+/// policy. Both read the same two preferences the Appearance settings page
+/// writes.
+@MainActor
+enum AgentSpaceAppPresentation {
+    static func applyDockIconVisibility(_ visible: Bool) {
+        let policy: NSApplication.ActivationPolicy = visible ? .regular : .accessory
+        guard NSApplication.shared.activationPolicy() != policy else { return }
+        if !NSApplication.shared.setActivationPolicy(policy) {
+            windowLog.log("could not change Dock visibility to \(visible, privacy: .public)")
+        }
+    }
+}
+
 /// Reports the NSWindow hosting this view to the registry, with its role.
 private struct WindowTag: NSViewRepresentable {
     let role: AgentSpaceWindowRole
@@ -151,6 +166,7 @@ struct RootView: View {
     @EnvironmentObject private var updater: SoftwareUpdater
     @Environment(\.openWindow) private var openWindow
     @AppStorage("automaticallyChecksForUpdates") private var checksAutomatically = true
+    @AppStorage(AppPresentation.dockIconKey) private var showsDockIcon = AppPresentation.dockIconDefault
 
     var body: some View {
         NavigationSplitView {
@@ -190,8 +206,12 @@ struct RootView: View {
                 dismissButton: dismiss)
         }
         .onAppear {
+            AgentSpaceAppPresentation.applyDockIconVisibility(showsDockIcon)
             model.reload()
             MainWindowOpener.shared.open = { openWindow(id: AgentSpaceWindowRole.dashboardScene) }
+        }
+        .onChange(of: showsDockIcon) { visible in
+            AgentSpaceAppPresentation.applyDockIconVisibility(visible)
         }
         // The dashboard's automatic half: the Settings slider's status tick.
         // Owned by this view's lifecycle — closing the window stops the RPCs,
@@ -217,6 +237,7 @@ struct RootView: View {
 struct AgentSpaceApp: App {
     @StateObject private var model = AppModel()
     @StateObject private var updater = SoftwareUpdater()
+    @AppStorage(AppPresentation.menuBarIconKey) private var showsMenuBarIcon = AppPresentation.menuBarIconDefault
     // App-owned services: the remote API listener. It lives here so every
     // scene can reach it, and it starts with whichever scene appears first —
     // `start()` is idempotent. The port map's runtime is gone (§406); the
@@ -270,7 +291,7 @@ struct AgentSpaceApp: App {
         // The menu bar (plan(v2) §15): every agent account and its status,
         // plus the three things the main window is opened for. Reads the same
         // AppModel the window uses, so one refresh serves both.
-        MenuBarExtra {
+        MenuBarExtra(isInserted: $showsMenuBarIcon) {
             ForEach(model.snapshots) { snapshot in
                 Button {
                     showMainWindow(selecting: snapshot.space.id)
@@ -336,6 +357,11 @@ private let windowLog = Logger(subsystem: BundleIdentifiers.logSubsystem, catego
 @MainActor
 final class OpenLinkDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        AgentSpaceAppPresentation.applyDockIconVisibility(
+            AppPresentation.showsDockIcon())
+    }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls { model?.handleDeepLink(url) }
@@ -417,6 +443,8 @@ struct SettingsView: View {
     @AppStorage(StatusRefresh.storageKey) private var statusRefreshSeconds = StatusRefresh.defaultValue
     @AppStorage(DisplayQuality.storageKey) private var displayQuality = DisplayQuality.default.rawValue
     @AppStorage(ViewerFrameRate.storageKey) private var previewFPS = ViewerFrameRate.defaultValue
+    @AppStorage(AppPresentation.dockIconKey) private var showsDockIcon = AppPresentation.dockIconDefault
+    @AppStorage(AppPresentation.menuBarIconKey) private var showsMenuBarIcon = AppPresentation.menuBarIconDefault
     @AppStorage("settingsTab") private var selectedTab = "accounts"
     @State private var advancedRoot = AgentSpaceEnvironment.rootOverride ?? ""
 
@@ -515,12 +543,32 @@ struct SettingsView: View {
                 .tabItem { Label("Virtual Network", systemImage: "network") }
                 .tag("network")
 
+            Form {
+                Section("Dock and menu bar") {
+                    Toggle("Show AgentSpace in the Dock", isOn: $showsDockIcon)
+                        .accessibilityIdentifier("showDockIconToggle")
+                    Toggle("Show AgentSpace in the menu bar", isOn: $showsMenuBarIcon)
+                        .accessibilityIdentifier("showMenuBarIconToggle")
+                    Text("Changes apply immediately. If you turn both off, open AgentSpace again from Finder or Spotlight to get back to this window.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("Appearance", systemImage: "menubar.rectangle") }
+            .tag("appearance")
+
             // Declared last: `scripts/gui-verify.sh` finds the Advanced tab as the
             // fourth toolbar button, so the tab order is a gate contract.
             SoftwareUpdateView()
                 .tag("update")
         }
         .frame(width: 620, height: 420)
+        .onAppear {
+            AgentSpaceAppPresentation.applyDockIconVisibility(showsDockIcon)
+        }
+        .onChange(of: showsDockIcon) { visible in
+            AgentSpaceAppPresentation.applyDockIconVisibility(visible)
+        }
     }
 
     private func permissionRow(_ title: LocalizedStringKey, granted: Bool?, optional: Bool = false) -> some View {

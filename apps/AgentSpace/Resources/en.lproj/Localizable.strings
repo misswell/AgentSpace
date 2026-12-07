@@ -96,6 +96,11 @@
 "Advanced" = "Advanced";
 "Virtual Network" = "Virtual Network";
 "Update" = "Update";
+"Appearance" = "Appearance";
+"Dock and menu bar" = "Dock and menu bar";
+"Show AgentSpace in the Dock" = "Show AgentSpace in the Dock";
+"Show AgentSpace in the menu bar" = "Show AgentSpace in the menu bar";
+"Changes apply immediately. If you turn both off, open AgentSpace again from Finder or Spotlight to get back to this window." = "Changes apply immediately. If you turn both off, open AgentSpace again from Finder or Spotlight to get back to this window.";
 "AgentSpace root" = "AgentSpace root";
 "Where agents, their runtime sockets and their logs live. Empty means /Users/Shared/.AgentSpace. This is read from AGENTSPACE_ROOT at launch; restart to apply." = "Where agents, their runtime sockets and their logs live. Empty means /Users/Shared/.AgentSpace. This is read from AGENTSPACE_ROOT at launch; restart to apply.";
 "Reveal Log Folder" = "Reveal Log Folder";
