@@ -4,10 +4,26 @@ Read this first when resuming AgentSpace. The binding product direction is
 [`docs/v3-plan.md`](v3-plan.md); detailed historical evidence remains in
 [`docs/validation.md`](validation.md).
 
-Last updated: 2026-12-06 on `master`. Current public release: **0.1.116** the day
-before; this branch is v0.1.107's code plus version 0.1.117, published as a
-rollback (§409). 0.1.108–0.1.116 are preserved on
+Last updated: 2026-12-07 on `master`. Current public release: **0.1.118**.
+0.1.117 was the rollback release (§409); 0.1.108–0.1.116 remain preserved on
 `backup/pre-rollback-2026-12-06`.
+
+## Added: Dock and menu-bar icons are independent switches (§410)
+
+0.1.118 adds an Appearance settings page with two persisted switches: show
+AgentSpace in the Dock, and show its icon in the menu bar. Both default on for
+existing installs. The Dock switch changes the application's activation policy
+between `.regular` and `.accessory`; the menu-bar switch drives
+`MenuBarExtra(isInserted:)`. Both may be off, and reopening AgentSpace from
+Finder or Spotlight brings the dashboard back. Worker, helper, registry and
+wire protocol are unchanged.
+
+Published 0.1.118 (§410 row 1420, 2026-12-07): [GitHub Release](https://github.com/misswell/AgentSpace/releases/tag/v0.1.118),
+source [ed74411](https://github.com/misswell/AgentSpace/commit/ed74411),
+[Actions 47808627787](https://github.com/misswell/AgentSpace/actions/runs/47808627787)
+all three jobs green. Runner gate: Swift **1064** (7 skipped). Apple live
+readback: app ZIP `f143855e-…` and DMG `f72a028c-…` both **Accepted**.
+`releases/latest` answers v0.1.118; DMG 28,521,576 bytes.
 
 ## Added: what the memory really costs (§407)
 
